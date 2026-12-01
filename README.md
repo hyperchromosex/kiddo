@@ -1,8 +1,6 @@
-# PhoneBridge
+# kiddo
 
 Conecta un teléfono Android con un PC Windows por Wi‑Fi: ver y controlar la pantalla, pasar archivos y compartir el portapapeles. Sin cables (casi), sin internet y sin servicios externos.
-
-> Nombre provisional.
 
 ## Estado
 
@@ -27,7 +25,7 @@ En planeación. Primera versión en construcción: **v0.1 · Lanzador** (ver y c
 ## Estructura
 
 ```
-phonebridge/
+kiddo/
 ├── windows/    # app del PC (C# / .NET, WPF)
 ├── android/    # app del teléfono (Kotlin)
 ├── protocol/   # cómo se hablan las dos apps
