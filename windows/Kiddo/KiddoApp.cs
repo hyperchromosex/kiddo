@@ -189,13 +189,14 @@ namespace Kiddo
         {
             if (_exiting) return;
             string button = null;
-            if (!_appLinked && _phone.Current.Connected && !_appBusy)
+            if (_phone.Current.Connected && !_appBusy)
             {
                 switch (_appStatus)
                 {
-                    case AppStatus.NotInstalled: button = "Instalar app kiddo en el teléfono"; break;
+                    // Actualizar se ofrece aunque la app vieja esté conectada.
                     case AppStatus.Outdated: button = "Actualizar app del teléfono"; break;
-                    case AppStatus.NeedsPairing: button = "Emparejar app del teléfono"; break;
+                    case AppStatus.NotInstalled: if (!_appLinked) button = "Instalar app kiddo en el teléfono"; break;
+                    case AppStatus.NeedsPairing: if (!_appLinked) button = "Emparejar app del teléfono"; break;
                 }
             }
             _panel.SetAppState(_appLinked, button);
