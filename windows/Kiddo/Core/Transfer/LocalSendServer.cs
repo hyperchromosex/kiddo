@@ -122,7 +122,13 @@ namespace Kiddo.Core.Transfer
                     using (ssl)
                     {
                         var req = MiniHttp.ReadRequest(stream, remote);
-                        if (req != null) Route(req, stream);
+                        if (req != null)
+                        {
+                            Route(req, stream);
+                            // Si rechazamos sin leer todo lo que mandó, leer un poco más antes de cerrar:
+                            // así el teléfono recibe la respuesta en vez de "conexión cortada".
+                            Drain(req.Body, 1 << 20);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -130,6 +136,17 @@ namespace Kiddo.Core.Transfer
                     if (!_stopping) Log.Info("Conexión de " + remote + " terminó con error: " + ex.Message);
                 }
             }
+        }
+
+        private static void Drain(Stream body, int maxBytes)
+        {
+            try
+            {
+                var buffer = new byte[8192];
+                int total = 0, n;
+                while (total < maxBytes && (n = body.Read(buffer, 0, buffer.Length)) > 0) total += n;
+            }
+            catch { }
         }
 
         private void Route(HttpRequest req, Stream stream)
