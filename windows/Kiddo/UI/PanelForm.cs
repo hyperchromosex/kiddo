@@ -1,0 +1,359 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+using Kiddo.Core;
+
+namespace Kiddo.UI
+{
+    /// <summary>
+    /// El panel pequeño que se abre al hacer clic en el ícono de kiddo junto al reloj.
+    /// Se cierra solo al hacer clic en cualquier otra parte.
+    /// </summary>
+    internal sealed class PanelForm : Form
+    {
+        private const int DesignWidth = 320;
+
+        private readonly Label _title = new Label();
+        private readonly Label _version = new Label();
+        private readonly DeviceCard _card = new DeviceCard();
+        private readonly Label _message = new Label();
+        private readonly KButton _screen = new KButton(KButtonKind.Primary) { Text = "Ver pantalla" };
+        private readonly KButton _wifi = new KButton(KButtonKind.Secondary) { Text = "Activar Wi‑Fi" };
+        private readonly KButton _ipToggle = new KButton(KButtonKind.Link) { Text = "Conectar por IP", TextAlign = ContentAlignment.MiddleLeft };
+        private readonly TextBox _ipBox = new TextBox();
+        private readonly KButton _ipGo = new KButton(KButtonKind.Secondary) { Text = "Conectar" };
+        private readonly Label _help = new Label();
+        private readonly KButton _helpLink = new KButton(KButtonKind.Link) { Text = "Ayuda", TextAlign = ContentAlignment.MiddleLeft };
+        private readonly KButton _exitLink = new KButton(KButtonKind.Link) { Text = "Salir", TextAlign = ContentAlignment.MiddleRight };
+
+        private PhoneSnapshot _snap = new PhoneSnapshot();
+        private bool _screenOpen;
+        private bool _showIp;
+        private bool _showHelp;
+        private DateTime _hiddenAt = DateTime.MinValue;
+
+        public event Action ScreenClicked;
+        public event Action EnableWifiClicked;
+        public event Action<string> ConnectIpClicked;
+        public event Action ExitClicked;
+
+        private const string HelpText =
+            "La primera vez, prepara tu teléfono:\n" +
+            "1. Ajustes › Acerca del teléfono: toca 7 veces “Número de compilación”.\n" +
+            "2. Ajustes › Sistema › Opciones de desarrollador: activa “Depuración USB”.\n" +
+            "3. Conecta el cable y toca “Permitir” en el teléfono.\n" +
+            "4. Aquí toca “Activar Wi‑Fi” y desconecta el cable.\n\n" +
+            "Los nombres cambian un poco según la marca del teléfono. " +
+            "Si reinicias el teléfono, repite el paso 3 y 4.\n\n" +
+            "Consejo: arrastra el ícono de kiddo desde la flechita ^ junto al reloj " +
+            "hasta la barra de tareas para tenerlo siempre a la vista.";
+
+        public PanelForm()
+        {
+            Text = "kiddo";
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            KeyPreview = true;
+            BackColor = Theme.Background;
+            ForeColor = Theme.Text;
+            Font = Theme.Body();
+            DoubleBuffered = true;
+            AutoScaleMode = AutoScaleMode.None;
+
+            _title.Text = "kiddo";
+            _title.Font = Theme.Title();
+            _title.ForeColor = Theme.Text;
+            _title.AutoSize = true;
+
+            var v = typeof(PanelForm).Assembly.GetName().Version;
+            _version.Text = "v" + v.Major + "." + v.Minor + (v.Build > 0 ? "." + v.Build : "");
+            _version.Font = Theme.Small();
+            _version.ForeColor = Theme.TextSecondary;
+            _version.AutoSize = true;
+
+            _message.Font = Theme.Body();
+            _message.ForeColor = Theme.TextSecondary;
+            _message.AutoSize = true;
+
+            _help.Text = HelpText;
+            _help.Font = Theme.Small();
+            _help.ForeColor = Theme.TextSecondary;
+            _help.AutoSize = true;
+            _help.Visible = false;
+
+            _ipBox.BorderStyle = BorderStyle.FixedSingle;
+            _ipBox.BackColor = Theme.Card;
+            _ipBox.ForeColor = Theme.Text;
+            _ipBox.Font = Theme.Body();
+            _ipBox.Visible = false;
+            _ipGo.Visible = false;
+            _ipBox.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; FireConnectIp(); }
+            };
+
+            _screen.Click += (s, e) => { var h = ScreenClicked; if (h != null) h(); };
+            _wifi.Click += (s, e) => { var h = EnableWifiClicked; if (h != null) h(); };
+            _ipGo.Click += (s, e) => FireConnectIp();
+            _ipToggle.Click += (s, e) => { _showIp = !_showIp; Relayout(); if (_showIp) _ipBox.Focus(); };
+            _helpLink.Click += (s, e) => { _showHelp = !_showHelp; Relayout(); };
+            _exitLink.Click += (s, e) => { var h = ExitClicked; if (h != null) h(); };
+
+            Controls.AddRange(new Control[]
+            {
+                _title, _version, _card, _message, _screen, _wifi, _ipToggle, _ipBox, _ipGo, _help, _helpLink, _exitLink,
+            });
+
+            Relayout();
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                const int WS_EX_TOOLWINDOW = 0x80; // no aparece en Alt+Tab
+                var cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_TOOLWINDOW;
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Native.ApplyWindows11Look(Handle, Theme.ToRgb(Theme.WindowBorder));
+        }
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            HidePanel();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) HidePanel();
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            // Línea fina sobre el pie del panel.
+            int y = _helpLink.Top - Dpi.S(8);
+            using (var pen = new Pen(Theme.Divider))
+                e.Graphics.DrawLine(pen, Dpi.S(16), y, Width - Dpi.S(16), y);
+            // Borde (en Windows 10, donde no hay borde de sistema).
+            using (var pen = new Pen(Theme.WindowBorder))
+                e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+
+        /// <summary>Abre o cierra el panel (clic en el ícono).</summary>
+        public void Toggle()
+        {
+            // Al hacer clic en el ícono, el panel ya se escondió por perder el foco:
+            // en ese caso el clic significa "cerrar", no "volver a abrir".
+            if (Visible) { HidePanel(); return; }
+            if ((DateTime.UtcNow - _hiddenAt).TotalMilliseconds < 300) return;
+            ShowPanel();
+        }
+
+        public void ShowPanel()
+        {
+            Relayout();
+            PlaceNearClock();
+            Show();
+            Activate();
+        }
+
+        public void HidePanel()
+        {
+            if (!Visible) return;
+            _hiddenAt = DateTime.UtcNow;
+            _showHelp = false;
+            Hide();
+        }
+
+        public void UpdateState(PhoneSnapshot snap, bool screenOpen)
+        {
+            _snap = snap;
+            _screenOpen = screenOpen;
+            if (snap.Connected) _showIp = false;
+            Relayout();
+            if (Visible) PlaceNearClock();
+        }
+
+        private void FireConnectIp()
+        {
+            var h = ConnectIpClicked;
+            if (h != null) h(_ipBox.Text);
+        }
+
+        private void Relayout()
+        {
+            SuspendLayout();
+            int pad = Dpi.S(16);
+            int width = Dpi.S(DesignWidth);
+            int inner = width - pad * 2;
+            int y = pad;
+
+            _title.Location = new Point(pad - Dpi.S(2), y);
+            _version.Location = new Point(width - pad - _version.PreferredWidth, y + Dpi.S(8));
+            y += Dpi.S(36);
+
+            _card.Snapshot = _snap;
+            _card.Bounds = new Rectangle(pad, y, inner, Dpi.S(64));
+            y += _card.Height + Dpi.S(12);
+
+            _message.Text = _snap.Message ?? "";
+            _message.ForeColor = _snap.MessageIsError ? Theme.TextError : Theme.TextSecondary;
+            _message.MaximumSize = new Size(inner, 0);
+            _message.Visible = _message.Text.Length > 0;
+            if (_message.Visible)
+            {
+                _message.Location = new Point(pad - Dpi.S(3), y);
+                y += _message.GetPreferredSize(new Size(inner, 0)).Height + Dpi.S(12);
+            }
+
+            bool busy = _snap.Busy;
+            _screen.Text = _screenOpen ? "Mostrar pantalla" : "Ver pantalla";
+            _screen.Enabled = _snap.Connected && !busy;
+            _screen.Bounds = new Rectangle(pad, y, inner, Dpi.S(36));
+            y += _screen.Height + Dpi.S(8);
+
+            _wifi.Visible = _snap.CanEnableWifi;
+            _wifi.Enabled = !busy;
+            if (_wifi.Visible)
+            {
+                _wifi.Bounds = new Rectangle(pad, y, inner, Dpi.S(32));
+                y += _wifi.Height + Dpi.S(8);
+            }
+
+            bool offline = _snap.State == PhoneState.Disconnected;
+            _ipToggle.Visible = offline;
+            if (offline)
+            {
+                _ipToggle.Bounds = new Rectangle(pad - Dpi.S(1), y, inner, Dpi.S(22));
+                y += _ipToggle.Height + Dpi.S(4);
+            }
+
+            bool ipRow = offline && _showIp;
+            _ipBox.Visible = ipRow;
+            _ipGo.Visible = ipRow;
+            if (ipRow)
+            {
+                int goW = Dpi.S(92);
+                int h = Dpi.S(30);
+                _ipBox.Bounds = new Rectangle(pad, y + (h - _ipBox.PreferredHeight) / 2, inner - goW - Dpi.S(8), _ipBox.PreferredHeight);
+                _ipGo.Bounds = new Rectangle(pad + inner - goW, y, goW, h);
+                _ipGo.Enabled = !busy;
+                y += h + Dpi.S(8);
+            }
+
+            _help.Visible = _showHelp;
+            if (_showHelp)
+            {
+                _help.MaximumSize = new Size(inner, 0);
+                _help.Location = new Point(pad - Dpi.S(3), y + Dpi.S(4));
+                y += _help.GetPreferredSize(new Size(inner, 0)).Height + Dpi.S(12);
+            }
+
+            y += Dpi.S(12); // espacio antes de la línea del pie
+            _helpLink.Text = _showHelp ? "Cerrar ayuda" : "Ayuda";
+            _helpLink.Bounds = new Rectangle(pad - Dpi.S(1), y, inner / 2, Dpi.S(24));
+            _exitLink.Bounds = new Rectangle(pad + inner / 2, y, inner / 2, Dpi.S(24));
+            y += _helpLink.Height + Dpi.S(10);
+
+            ClientSize = new Size(width, y);
+            ResumeLayout(false);
+            Invalidate();
+        }
+
+        /// <summary>Coloca el panel junto al reloj, según dónde esté la barra de tareas.</summary>
+        private void PlaceNearClock()
+        {
+            var screen = Screen.FromPoint(Cursor.Position);
+            var wa = screen.WorkingArea;
+            var b = screen.Bounds;
+            int gap = Dpi.S(12);
+
+            int x = wa.Right - Width - gap;
+            int y = wa.Bottom - Height - gap;
+            if (wa.Top > b.Top) y = wa.Top + gap;      // barra arriba
+            if (wa.Left > b.Left) x = wa.Left + gap;   // barra a la izquierda
+            Location = new Point(Math.Max(wa.Left, x), Math.Max(wa.Top, y));
+        }
+
+        /// <summary>Tarjeta con el ícono del teléfono, su nombre y el estado.</summary>
+        private sealed class DeviceCard : Control
+        {
+            private PhoneSnapshot _snap = new PhoneSnapshot();
+            private readonly Font _nameFont = Theme.Strong();
+            private readonly Font _statusFont = Theme.Small();
+
+            public DeviceCard()
+            {
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                         ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                BackColor = Theme.Background;
+            }
+
+            public PhoneSnapshot Snapshot
+            {
+                set { _snap = value ?? new PhoneSnapshot(); Invalidate(); }
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(BackColor);
+
+                var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+                using (var path = Theme.RoundedRect(rect, Dpi.S(8)))
+                using (var fill = new SolidBrush(Theme.Card))
+                using (var pen = new Pen(Theme.CardBorder))
+                {
+                    g.FillPath(fill, path);
+                    g.DrawPath(pen, path);
+                }
+
+                Color stateColor;
+                string status;
+                switch (_snap.State)
+                {
+                    case PhoneState.Wifi: stateColor = Theme.Accent; status = "Conectado por Wi‑Fi"; break;
+                    case PhoneState.Usb: stateColor = Theme.Accent; status = "Conectado por cable"; break;
+                    case PhoneState.Unauthorized: stateColor = Theme.StatusWaiting; status = "Esperando permiso en el teléfono"; break;
+                    case PhoneState.NoTools: stateColor = Theme.TextError; status = "kiddo no está completo"; break;
+                    default: stateColor = Theme.StatusOff; status = "Desconectado"; break;
+                }
+
+                // Círculo con el teléfono
+                int circle = Dpi.S(40);
+                int cx = Dpi.S(12);
+                int cy = (Height - circle) / 2;
+                using (var b = new SolidBrush(Color.FromArgb(0x38, 0x38, 0x38)))
+                    g.FillEllipse(b, cx, cy, circle, circle);
+                TrayIcons.DrawPhone(g, new RectangleF(cx + circle * 0.25f, cy + circle * 0.22f, circle * 0.5f, circle * 0.56f),
+                    stateColor, _snap.Connected, Color.FromArgb(0x38, 0x38, 0x38));
+
+                int textX = cx + circle + Dpi.S(12);
+                int textW = Width - textX - Dpi.S(12);
+                var name = string.IsNullOrEmpty(_snap.DeviceName) ? "Tu teléfono" : _snap.DeviceName;
+                TextRenderer.DrawText(g, name, _nameFont, new Rectangle(textX, Dpi.S(12), textW, Dpi.S(22)), Theme.Text,
+                    TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+
+                int dot = Dpi.S(8);
+                int statusY = Dpi.S(38);
+                using (var b = new SolidBrush(stateColor))
+                    g.FillEllipse(b, textX, statusY + Dpi.S(5), dot, dot);
+                TextRenderer.DrawText(g, status, _statusFont, new Rectangle(textX + dot + Dpi.S(6), statusY, textW - dot - Dpi.S(6), Dpi.S(18)),
+                    Theme.TextSecondary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            }
+        }
+    }
+}

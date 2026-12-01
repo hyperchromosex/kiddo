@@ -1,0 +1,31 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "kiddo: descargar herramientas (scrcpy)",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File windows/get-tools.ps1",
+      "problemMatcher": []
+    },
+    {
+      "label": "kiddo: compilar",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File windows/get-tools.ps1; dotnet build windows/Kiddo/Kiddo.csproj -c Release --nologo",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "kiddo: abrir",
+      "type": "shell",
+      "command": "Start-Process windows/Kiddo/bin/Release/net48/kiddo.exe",
+      "dependsOn": "kiddo: compilar",
+      "problemMatcher": []
+    },
+    {
+      "label": "kiddo: armar .zip",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File windows/build.ps1",
+      "problemMatcher": []
+    }
+  ]
+}

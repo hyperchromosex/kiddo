@@ -1,0 +1,37 @@
+# Compila kiddo para Windows en los servidores de GitHub.
+# - En cada cambio a main: deja el .zip en la pestaña "Actions".
+# - Al crear una etiqueta como v0.1.0: publica el .zip en "Releases".
+name: windows
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/windows.yml']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar y empaquetar
+        shell: pwsh
+        run: ./windows/build.ps1
+
+      - name: Guardar el .zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiddo-windows
+          path: windows/dist/*.zip
+
+      - name: Publicar versión
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" (Get-ChildItem windows/dist/*.zip).FullName --title "kiddo ${{ github.ref_name }}" --generate-notes

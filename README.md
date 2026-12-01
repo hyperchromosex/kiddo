@@ -4,7 +4,29 @@ Conecta un teléfono Android con un PC Windows por Wi‑Fi: ver y controlar la p
 
 ## Estado
 
-En planeación. Primera versión en construcción: **v0.1 · Lanzador** (ver y controlar la pantalla del teléfono desde el PC).
+**v0.1 · Lanzador**: ver y controlar la pantalla del teléfono desde el PC, por cable o por Wi‑Fi.
+
+## Cómo usar kiddo (v0.1)
+
+1. Descarga `kiddo-v0.1.0-windows.zip` desde **Releases**, descomprímelo y abre `kiddo.exe`.
+   Windows puede mostrar "Windows protegió tu PC": toca **Más información → Ejecutar de todas formas** (pasa porque la app aún no está firmada).
+2. Aparece un teléfono pequeño junto al reloj: ese es kiddo. Haz clic en él para abrir el panel.
+3. **Solo la primera vez**, prepara el teléfono:
+   - Ajustes › Acerca del teléfono: toca 7 veces "Número de compilación".
+   - Ajustes › Sistema › Opciones de desarrollador: activa "Depuración USB".
+   - Conecta el cable y toca "Permitir" en el teléfono.
+4. En el panel toca **Activar Wi‑Fi** y desconecta el cable.
+5. Toca **Ver pantalla**. Puedes usar el mouse y el teclado sobre la ventana del teléfono.
+
+Si reinicias el teléfono, conecta el cable una vez y toca **Activar Wi‑Fi** otra vez (con Android 11 o superior esto dejará de ser necesario en una versión futura).
+
+## Para desarrollar
+
+- Abrir la carpeta en VS Code. Tareas listas en **Terminal → Run Task…**: "kiddo: compilar", "kiddo: abrir", "kiddo: armar .zip".
+- Requisito para compilar: [.NET SDK 8](https://dotnet.microsoft.com/download). La app usa .NET Framework 4.8, que ya viene en Windows 10 y 11.
+- `windows/get-tools.ps1` descarga scrcpy (con adb) en `windows/tools` y verifica su huella SHA‑256.
+- GitHub compila solo en cada cambio a `main` (pestaña **Actions**). Al crear una etiqueta `vX.Y.Z` publica el .zip en **Releases**.
+- Registro de errores: `%APPDATA%\kiddo\kiddo.log`. Configuración: `%APPDATA%\kiddo\settings.ini`.
 
 ## Cómo funciona (versión corta)
 

@@ -13,6 +13,7 @@ publish/
 
 # Binarios de terceros (scrcpy, adb): se descargan con un script, no se suben
 windows/tools/
+windows/dist/
 
 # ---------- Android / Gradle ----------
 .gradle/
@@ -32,6 +33,7 @@ captures/
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+!.vscode/tasks.json
 Thumbs.db
 Desktop.ini
 .DS_Store

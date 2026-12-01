@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    kiddo para Windows.
+    Usa .NET Framework 4.8, que ya viene instalado en Windows 10 y 11:
+    el .exe pesa muy poco y abre al instante, sin instalar nada extra.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>kiddo</AssemblyName>
+    <RootNamespace>Kiddo</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>kiddo.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <Product>kiddo</Product>
+    <Description>kiddo: tu teléfono Android en tu PC</Description>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Nullable>disable</Nullable>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Permite compilar sin instalar el "Developer Pack" de .NET Framework -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Copia scrcpy y adb (carpeta windows/tools) junto al .exe al compilar -->
+  <ItemGroup Condition="Exists('..\tools\adb.exe')">
+    <None Include="..\tools\**\*" LinkBase="tools" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
