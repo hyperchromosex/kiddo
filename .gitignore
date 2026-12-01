@@ -1,0 +1,42 @@
+# ---------- Windows / Visual Studio / .NET ----------
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userprefs
+*.cache
+*.log
+TestResults/
+publish/
+*.pubxml.user
+
+# Binarios de terceros (scrcpy, adb): se descargan con un script, no se suben
+windows/tools/
+
+# ---------- Android / Gradle ----------
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# ---------- Editores y sistema ----------
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ---------- Secretos ----------
+.env
+*.pfx
+*.pem
