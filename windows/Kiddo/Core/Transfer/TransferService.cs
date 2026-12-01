@@ -27,6 +27,10 @@ namespace Kiddo.Core.Transfer
         /// <summary>Mensaje de error si no se pudo activar la recepción (o null si todo bien).</summary>
         public string Error { get; private set; }
 
+        public X509Certificate2 Certificate => _cert;
+        public string Fingerprint => _fingerprint;
+        public int Port => _server != null ? _server.Port : LocalSendServer.DefaultPort;
+
         public TransferService(Settings settings)
         {
             _settings = settings;
@@ -38,8 +42,7 @@ namespace Kiddo.Core.Transfer
         {
             try
             {
-                _cert = TlsIdentity.LoadOrCreate();
-                _fingerprint = TlsIdentity.Fingerprint(_cert);
+                if (_cert == null) LoadIdentity();
 
                 _server = new LocalSendServer(_cert, SelfInfo)
                 {
@@ -65,6 +68,13 @@ namespace Kiddo.Core.Transfer
             }
         }
 
+        /// <summary>Carga (o crea) el certificado del PC. Lo comparten la recepción y el enlace.</summary>
+        public void LoadIdentity()
+        {
+            _cert = TlsIdentity.LoadOrCreate();
+            _fingerprint = TlsIdentity.Fingerprint(_cert);
+        }
+
         public Dictionary<string, object> SelfInfo()
         {
             return new Dictionary<string, object>
@@ -82,6 +92,9 @@ namespace Kiddo.Core.Transfer
 
         private bool Approve(SenderInfo sender, int fileCount)
         {
+            // La app kiddo emparejada manda su token como PIN: se acepta sin preguntar.
+            if (Kiddo.Core.Link.PhoneApp.TokenMatches(sender.Pin, _settings.LinkTokenHash)) return true;
+
             var key = TrustKey(sender);
             if (_settings.IsTrusted(key)) return true;
 

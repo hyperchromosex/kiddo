@@ -1,27 +1,70 @@
-# Compila kiddo para Windows en los servidores de GitHub.
+# Compila kiddo (app del teléfono + app del PC) en los servidores de GitHub.
 # - En cada cambio a main deja el .zip en la pestaña "Actions".
 # - Cada versión nueva (el número <Version> de windows/Kiddo/Kiddo.csproj)
 #   se publica sola en "Releases" la primera vez que llega a main.
-name: windows
+name: build
 
 on:
   push:
     branches: [main]
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'android/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Versión
+        id: ver
+        run: echo "version=$(grep -oP '(?<=<Version>)[^<]+' windows/Kiddo/Kiddo.csproj)" >> "$GITHUB_OUTPUT"
+
+      - name: Llave de firma (si existe)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/kiddo.jks"
+            echo "KIDDO_KEYSTORE=$RUNNER_TEMP/kiddo.jks" >> "$GITHUB_ENV"
+            echo "KIDDO_KEYSTORE_PASSWORD=$KS_PW" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compilar APK
+        working-directory: android
+        run: gradle assembleRelease -PkiddoVersion=${{ steps.ver.outputs.version }} --no-daemon --stacktrace
+
+      - name: Guardar el APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk kiddo.apk && ls -la kiddo.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiddo-apk
+          path: kiddo.apk
+
+  windows:
+    needs: android
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Compilar y empaquetar
-        shell: pwsh
-        run: ./windows/build.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kiddo-apk
+          path: windows
 
       - name: Pruebas
         shell: pwsh
@@ -30,6 +73,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & windows/Kiddo.Tests/bin/Release/net48/kiddo-tests.exe
           exit $LASTEXITCODE
+
+      - name: Compilar y empaquetar
+        shell: pwsh
+        run: ./windows/build.ps1
 
       - name: Guardar el .zip
         uses: actions/upload-artifact@v4
@@ -51,4 +98,4 @@ jobs:
             exit 0
           }
           $zip = (Get-ChildItem windows/dist/*.zip).FullName
-          gh release create $tag $zip --target '${{ github.sha }}' --title "kiddo $tag" --generate-notes
+          gh release create $tag $zip windows/kiddo.apk --target '${{ github.sha }}' --title "kiddo $tag" --generate-notes

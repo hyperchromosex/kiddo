@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 using Kiddo.Core;
+using Kiddo.Core.Link;
 using Kiddo.Core.Transfer;
 using Kiddo.UI;
 
@@ -34,6 +35,14 @@ namespace Kiddo
         private bool _sending;
         private DateTime _sendWaitUntil;
         private Action _balloonAction;
+
+        // App kiddo del teléfono
+        private LinkServer _link;
+        private ClipboardWatcher _clip;
+        private bool _appLinked;
+        private AppStatus _appStatus = AppStatus.Unknown;
+        private string _appCheckedSerial;
+        private bool _appBusy;
 
         public KiddoApp(IList<string> initialSend)
         {
@@ -86,10 +95,22 @@ namespace Kiddo
             _transfer = new TransferService(_settings) { AskApproval = AskApprovalBlocking };
             _transfer.Received += (sender, files) => _ui.Post(_ => OnFilesReceived(sender, files), null);
             _transfer.TextReceived += (sender, text) => _ui.Post(_ => OnTextReceived(sender, text), null);
+
+            // Portapapeles: lo que copias en el PC va a la app del teléfono (si está conectada).
+            _clip = new ClipboardWatcher();
+            _clip.TextCopied += text =>
+            {
+                var link = _link;
+                if (link != null && link.IsConnected) ThreadPool.QueueUserWorkItem(_ => link.SendClip(text));
+            };
+            _panel.AppButtonClicked += InstallPhoneApp;
+
             ThreadPool.QueueUserWorkItem(_ =>
             {
+                _transfer.LoadIdentity();
                 _transfer.Start();
                 if (_transfer.Error != null) _ui.Post(__ => _phone.ShowMessage(_transfer.Error, true), null);
+                StartLink();
             });
 
             _phone.Changed += OnPhoneChanged;
@@ -126,6 +147,94 @@ namespace Kiddo
                 if (cmd == "show") _panel.ShowPanel();
                 else if (cmd == "send" && arg.Length > 0) QueueSend(new[] { arg });
             }, null);
+        }
+
+        // ------------------------------------------------------------ app del teléfono
+
+        private void StartLink()
+        {
+            try
+            {
+                var link = new LinkServer(_transfer.Certificate, _transfer.Fingerprint,
+                    token => PhoneApp.TokenMatches(token, _settings.LinkTokenHash));
+                link.Connected += name => _ui.Post(_ => { _appLinked = true; RefreshAppUi(); }, null);
+                link.Disconnected += () => _ui.Post(_ => { _appLinked = false; RefreshAppUi(); }, null);
+                link.ClipReceived += text => _ui.Post(_ => { if (!_exiting) _clip.SetFromPhone(text); }, null);
+                link.Start();
+                _link = link;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("No se pudo iniciar el enlace con la app del teléfono", ex);
+            }
+        }
+
+        /// <summary>Revisa (en segundo plano) si la app del teléfono está instalada y al día.</summary>
+        private void CheckPhoneApp(PhoneSnapshot snap)
+        {
+            if (!snap.Connected || snap.Serial == _appCheckedSerial || _appBusy) return;
+            _appCheckedSerial = snap.Serial;
+            var serial = snap.Serial;
+            bool hasToken = !string.IsNullOrEmpty(_settings.LinkTokenHash);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                AppStatus status;
+                try { status = PhoneApp.Check(serial, hasToken); }
+                catch (Exception ex) { Log.Error("Revisar app del teléfono", ex); status = AppStatus.Unknown; }
+                _ui.Post(__ => { _appStatus = status; RefreshAppUi(); }, null);
+            });
+        }
+
+        private void RefreshAppUi()
+        {
+            if (_exiting) return;
+            string button = null;
+            if (!_appLinked && _phone.Current.Connected && !_appBusy)
+            {
+                switch (_appStatus)
+                {
+                    case AppStatus.NotInstalled: button = "Instalar app kiddo en el teléfono"; break;
+                    case AppStatus.Outdated: button = "Actualizar app del teléfono"; break;
+                    case AppStatus.NeedsPairing: button = "Emparejar app del teléfono"; break;
+                }
+            }
+            _panel.SetAppState(_appLinked, button);
+        }
+
+        private void InstallPhoneApp()
+        {
+            var snap = _phone.Current;
+            if (!snap.Connected || _appBusy || _link == null) return;
+            _appBusy = true;
+            RefreshAppUi();
+            _phone.ShowMessage(_appStatus == AppStatus.NeedsPairing ? "Emparejando…" : "Instalando la app en el teléfono…", false);
+
+            var serial = snap.Serial;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string error;
+                try
+                {
+                    error = PhoneApp.InstallAndPair(serial, _transfer.Fingerprint, _link.Port, _transfer.Port, hash =>
+                    {
+                        _settings.LinkTokenHash = hash;
+                        _settings.Save();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Instalar app del teléfono", ex);
+                    error = "Algo salió mal al instalar la app.";
+                }
+                _ui.Post(__ =>
+                {
+                    _appBusy = false;
+                    _appStatus = error == null ? AppStatus.Ready : AppStatus.Unknown;
+                    _appCheckedSerial = error == null ? serial : null;
+                    _phone.ShowMessage(error ?? "Listo. La app kiddo quedó instalada en tu teléfono.", error != null);
+                    RefreshAppUi();
+                }, null);
+            });
         }
 
         // ------------------------------------------------------------ PC → teléfono
@@ -173,6 +282,8 @@ namespace Kiddo
                     Log.Error("Envío al teléfono", ex);
                     result = new PhoneSender.Result { Failed = batch };
                 }
+                var link = _link;
+                if (link != null && link.IsConnected && result.PhonePaths.Count > 0) link.SendFiles(result.PhonePaths);
                 _ui.Post(__ =>
                 {
                     _sending = false;
@@ -316,6 +427,9 @@ namespace Kiddo
         {
             if (_exiting) return;
             _panel.UpdateState(snap, _mirror.IsRunning);
+            if (!snap.Connected) _appCheckedSerial = null;
+            else CheckPhoneApp(snap);
+            RefreshAppUi();
 
             switch (snap.State)
             {
@@ -369,6 +483,8 @@ namespace Kiddo
             _mirror.Dispose();
             _phone.Dispose();
             _sendTimer.Dispose();
+            if (_link != null) _link.Dispose();
+            _clip.Dispose();
             _transfer.Dispose();
             // Cerrar el servidor de adb para no dejar nada corriendo en segundo plano.
             // El teléfono sigue en modo Wi‑Fi: la próxima vez kiddo se reconecta solo.

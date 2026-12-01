@@ -32,6 +32,12 @@ namespace Kiddo.Tests
             Run("Recibir texto (LocalSend)", TextFlow);
             Run("Rechazar teléfono desconocido", RejectFlow);
             Run("Token falso no puede subir archivos", BadTokenFlow);
+            Run("PIN de la app kiddo", PinMatch);
+            if (!PlainHttp)
+            {
+                Run("Enlace con la app: saludo y portapapeles", LinkFlow);
+                Run("Enlace con la app: token inválido", LinkDenied);
+            }
 
             Console.WriteLine();
             Console.WriteLine(_passed + " pasaron, " + _failed + " fallaron");
@@ -186,6 +192,95 @@ namespace Kiddo.Tests
                 var session = Json.Str(body, "sessionId");
                 var r = Call(server.Port, "POST", "upload", "sessionId=" + session + "&fileId=a&token=falso", new byte[] { 9 });
                 Assert(r.Status == 403, "token falso debe dar 403: " + r.Status);
+            }
+        }
+
+        private static void PinMatch()
+        {
+            var hash = Kiddo.Core.Link.PhoneApp.HashToken("abc123");
+            Assert(Kiddo.Core.Link.PhoneApp.TokenMatches("abc123", hash), "el token correcto debe coincidir");
+            Assert(!Kiddo.Core.Link.PhoneApp.TokenMatches("abc124", hash), "otro token no debe coincidir");
+            Assert(!Kiddo.Core.Link.PhoneApp.TokenMatches("", hash), "vacío no debe coincidir");
+            Assert(!Kiddo.Core.Link.PhoneApp.TokenMatches("abc123", ""), "sin emparejar no debe coincidir");
+        }
+
+        private static Kiddo.Core.Link.LinkServer StartLink(out System.Security.Cryptography.X509Certificates.X509Certificate2 cert)
+        {
+            cert = TlsIdentity.LoadOrCreate();
+            var link = new Kiddo.Core.Link.LinkServer(cert, TlsIdentity.Fingerprint(cert), t => t == "secreto");
+            link.Start(0);
+            return link;
+        }
+
+        private static System.Net.Security.SslStream ConnectLink(int port, out System.Net.Sockets.TcpClient tcp)
+        {
+            tcp = new System.Net.Sockets.TcpClient("127.0.0.1", port);
+            var ssl = new System.Net.Security.SslStream(tcp.GetStream(), false, (s, c, ch, e) => true);
+            ssl.AuthenticateAsClient("kiddo");
+            ssl.ReadTimeout = 10000;
+            return ssl;
+        }
+
+        private static void WriteLine(Stream s, string line)
+        {
+            var b = Encoding.UTF8.GetBytes(line + "\n");
+            s.Write(b, 0, b.Length);
+            s.Flush();
+        }
+
+        private static string ReadLine(Stream s)
+        {
+            var ms = new MemoryStream();
+            int c;
+            while ((c = s.ReadByte()) >= 0 && c != '\n') ms.WriteByte((byte)c);
+            return Encoding.UTF8.GetString(ms.ToArray());
+        }
+
+        private static void LinkFlow()
+        {
+            System.Security.Cryptography.X509Certificates.X509Certificate2 cert;
+            using (var link = StartLink(out cert))
+            {
+                string clip = null, phone = null;
+                link.Connected += n => phone = n;
+                link.ClipReceived += t => clip = t;
+
+                System.Net.Sockets.TcpClient tcp;
+                using (var ssl = ConnectLink(link.Port, out tcp))
+                using (tcp)
+                {
+                    WriteLine(ssl, "{\"t\":\"hello\",\"token\":\"secreto\",\"name\":\"Moto\"}");
+                    Assert(ReadLine(ssl).Contains("welcome"), "debe dar la bienvenida");
+                    for (int i = 0; i < 40 && !link.IsConnected; i++) System.Threading.Thread.Sleep(25);
+                    Assert(link.IsConnected && phone == "Moto", "debe quedar conectado");
+
+                    WriteLine(ssl, "{\"t\":\"clip\",\"text\":\"hola PC\"}");
+                    WriteLine(ssl, "{\"t\":\"ping\"}");
+                    Assert(ReadLine(ssl).Contains("pong"), "debe responder pong");
+                    Assert(clip == "hola PC", "portapapeles del teléfono");
+
+                    link.SendClip("hola teléfono");
+                    var line = ReadLine(ssl);
+                    Assert(line.Contains("clip") && Json.Str(Json.Read(line), "text") == "hola teléfono", "portapapeles del PC: " + line);
+                }
+                for (int i = 0; i < 40 && link.IsConnected; i++) System.Threading.Thread.Sleep(25);
+                Assert(!link.IsConnected, "debe notar la desconexión");
+            }
+        }
+
+        private static void LinkDenied()
+        {
+            System.Security.Cryptography.X509Certificates.X509Certificate2 cert;
+            using (var link = StartLink(out cert))
+            {
+                System.Net.Sockets.TcpClient tcp;
+                using (var ssl = ConnectLink(link.Port, out tcp))
+                using (tcp)
+                {
+                    WriteLine(ssl, "{\"t\":\"hello\",\"token\":\"falso\"}");
+                    Assert(ReadLine(ssl).Contains("denied"), "debe rechazar");
+                    Assert(!link.IsConnected, "no debe quedar conectado");
+                }
             }
         }
 

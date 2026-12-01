@@ -20,6 +20,8 @@ namespace Kiddo.Core.Transfer
         public string Fingerprint = "";
         public string DeviceModel = "";
         public string Ip = "";
+        /// <summary>PIN que mandó (la app kiddo manda su token de emparejamiento).</summary>
+        public string Pin;
 
         public string DisplayName =>
             !string.IsNullOrEmpty(Alias) ? Alias : !string.IsNullOrEmpty(DeviceModel) ? DeviceModel : Ip;
@@ -199,6 +201,7 @@ namespace Kiddo.Core.Transfer
                 Fingerprint = Json.Str(info, "fingerprint"),
                 DeviceModel = Json.Str(info, "deviceModel"),
                 Ip = req.RemoteIp,
+                Pin = req.Q("pin"),
             };
 
             var files = new List<IncomingFile>();

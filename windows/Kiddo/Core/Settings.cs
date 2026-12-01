@@ -37,6 +37,9 @@ namespace Kiddo.Core
         public static string DefaultReceiveFolder =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "kiddo");
 
+        /// <summary>Huella (SHA‑256) del token que comparte la app kiddo del teléfono.</summary>
+        public string LinkTokenHash { get; set; } = "";
+
         /// <summary>Teléfonos aprobados para enviar archivos sin preguntar (huellas).</summary>
         private readonly HashSet<string> _trusted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -69,6 +72,7 @@ namespace Kiddo.Core
                 if (map.TryGetValue("TurnScreenOff", out v)) s.TurnScreenOff = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
                 if (map.TryGetValue("TrayPinned", out v)) s.TrayPinned = v == "1";
                 if (map.TryGetValue("ReceiveFolder", out v) && v.Length > 0) s.ReceiveFolder = v;
+                if (map.TryGetValue("LinkTokenHash", out v)) s.LinkTokenHash = v;
                 if (map.TryGetValue("TrustedSenders", out v))
                     foreach (var k in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) s._trusted.Add(k.Trim());
             }
@@ -101,6 +105,7 @@ namespace Kiddo.Core
                 sb.AppendLine("TurnScreenOff=" + (TurnScreenOff ? "1" : "0"));
                 sb.AppendLine("TrayPinned=" + (TrayPinned ? "1" : "0"));
                 sb.AppendLine("ReceiveFolder=" + ReceiveFolder);
+                sb.AppendLine("LinkTokenHash=" + LinkTokenHash);
                 lock (_trusted) sb.AppendLine("TrustedSenders=" + string.Join(";", _trusted));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }

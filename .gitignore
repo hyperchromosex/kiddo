@@ -14,6 +14,7 @@ publish/
 # Binarios de terceros (scrcpy, adb): se descargan con un script, no se suben
 windows/tools/
 windows/dist/
+windows/kiddo.apk
 
 # ---------- Android / Gradle ----------
 .gradle/

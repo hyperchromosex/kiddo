@@ -25,6 +25,8 @@ namespace Kiddo.Core.Transfer
         {
             public int Sent;
             public List<string> Failed = new List<string>();
+            /// <summary>Rutas en el teléfono de los archivos enviados (para avisarle a la app).</summary>
+            public List<string> PhonePaths = new List<string>();
         }
 
         public static Result Send(string serial, IList<string> paths)
@@ -55,6 +57,7 @@ namespace Kiddo.Core.Transfer
                     ? Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
                         .Select(f => PhoneFolder + "/" + Path.GetFileName(path) + "/" + f.Substring(path.TrimEnd('\\').Length + 1).Replace('\\', '/'))
                     : new[] { PhoneFolder + "/" + Path.GetFileName(path) };
+                result.PhonePaths.AddRange(files.Take(500));
                 foreach (var remote in files.Where(f => MediaExtensions.Contains(Path.GetExtension(f))).Take(200))
                 {
                     Adb.Shell(serial, "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d " +

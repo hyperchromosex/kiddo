@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+}
+
+// La versión la pone GitHub (la misma de la app del PC): gradle assembleRelease -PkiddoVersion=0.3.0
+def kiddoVersion = (project.findProperty('kiddoVersion') ?: '0.0.1').toString()
+def parts = kiddoVersion.tokenize('.').collect { it.toInteger() }
+
+android {
+    namespace 'com.kiddo.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.kiddo.app'
+        minSdk 28          // Android 9
+        targetSdk 34
+        versionName kiddoVersion
+        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2]
+    }
+
+    signingConfigs {
+        release {
+            // Si hay una llave fija (secreto ANDROID_KEYSTORE_B64 en GitHub) se usa;
+            // si no, se firma con una llave de prueba y el PC reinstala la app al actualizar.
+            def ks = System.getenv('KIDDO_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('KIDDO_KEYSTORE_PASSWORD')
+                keyAlias 'kiddo'
+                keyPassword System.getenv('KIDDO_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig System.getenv('KIDDO_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

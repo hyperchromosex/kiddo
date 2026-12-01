@@ -4,7 +4,7 @@ Conecta un teléfono Android con un PC Windows por Wi‑Fi: ver y controlar la p
 
 ## Estado
 
-**v0.2 · Archivos**: ver y controlar la pantalla del teléfono, y pasar archivos en ambos sentidos.
+**v0.3 · App del teléfono**: pantalla, archivos en ambos sentidos y copiar‑pegar automático entre el teléfono y el PC.
 
 ## Cómo usar kiddo
 
@@ -19,11 +19,20 @@ Conecta un teléfono Android con un PC Windows por Wi‑Fi: ver y controlar la p
 4. En el panel toca **Activar Wi‑Fi** y desconecta el cable.
 5. Toca **Ver pantalla**. Puedes usar el mouse y el teclado sobre la ventana del teléfono.
 
+### App kiddo en el teléfono
+
+Con el teléfono conectado (cable o Wi‑Fi), el panel muestra **Instalar app kiddo en el teléfono**. Un clic la instala y la empareja con este PC; no hay que tocar nada en el teléfono.
+
+- **Copiar y pegar:** lo que copias en el PC se pega en el teléfono, y al revés (en Android 9 es automático; desde Android 10 el teléfono pide tocar "Enviar portapapeles al PC").
+- **Compartir › Enviar al PC** desde cualquier app del teléfono.
+- **Notificación** en el teléfono cuando le llega un archivo del PC.
+- La app se reconecta sola cuando el teléfono y el PC están en el mismo Wi‑Fi, aunque se haya reiniciado el teléfono.
+
 ### Pasar archivos
 
 - **Del PC al teléfono:** clic derecho sobre uno o varios archivos (o una carpeta) › **Enviar a mi teléfono**.
   En Windows 11 está dentro de **Mostrar más opciones** (o Shift + clic derecho). Llegan a la carpeta `Download/kiddo` del teléfono y las fotos y videos aparecen en la galería.
-- **Del teléfono al PC:** instala la app gratuita **LocalSend** en el teléfono (Play Store o F‑Droid). Desde cualquier app toca **Compartir › LocalSend** y elige **kiddo · (nombre de tu PC)**.
+- **Del teléfono al PC:** con la app kiddo, **Compartir › Enviar al PC**. También sirve la app gratuita **LocalSend** (Play Store o F‑Droid). Desde cualquier app toca **Compartir › LocalSend** y elige **kiddo · (nombre de tu PC)**.
   La primera vez kiddo te pregunta si aceptas ese teléfono; después los archivos llegan solos a la carpeta que elijas en el panel (por defecto `Descargas\kiddo`). Si mandas un texto, queda copiado en el portapapeles.
 - La primera vez Windows puede preguntar si kiddo puede usar la red: marca **Redes privadas** y toca **Permitir**.
 
@@ -59,7 +68,7 @@ Si reinicias el teléfono, conecta el cable una vez y toca **Activar Wi‑Fi** o
 ```
 kiddo/
 ├── windows/    # app del PC (C# / .NET, WPF)
-├── android/    # app del teléfono (Kotlin)
+├── android/    # app del teléfono (Java, sin librerías externas)
 ├── protocol/   # cómo se hablan las dos apps
 └── docs/       # documentos de diseño
 ```
@@ -68,7 +77,7 @@ kiddo/
 
 1. **v0.1 · Lanzador** – pantalla del teléfono en el PC (solo Windows). ✅
 2. **v0.2 · Archivos** – pasar archivos en ambos sentidos. ✅
-3. **v0.3 · App Android (MVP)** – emparejar con QR, conexión automática, copiar y pegar.
+3. **v0.3 · App Android (MVP)** – emparejar por adb, conexión automática, copiar y pegar. ✅
 4. **v0.4 · Pulido** – ventana integrada, instalador.
 5. **v0.5 · Extras** – notificaciones, multimedia, fotos.
 6. **v1.0 · Estable**.

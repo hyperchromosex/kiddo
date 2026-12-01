@@ -15,7 +15,7 @@
     <RootNamespace>Kiddo</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>kiddo.ico</ApplicationIcon>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Product>kiddo</Product>
     <Description>kiddo: tu teléfono Android en tu PC</Description>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -37,6 +37,11 @@
   <ItemGroup>
     <!-- Permite compilar sin instalar el "Developer Pack" de .NET Framework -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- App del teléfono, si ya se descargó/compiló (windows/kiddo.apk) -->
+  <ItemGroup Condition="Exists('..\kiddo.apk')">
+    <None Include="..\kiddo.apk" Link="kiddo.apk" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Copia scrcpy y adb (carpeta windows/tools) junto al .exe al compilar -->

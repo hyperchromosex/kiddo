@@ -20,6 +20,8 @@ namespace Kiddo.UI
         private readonly Label _message = new Label();
         private readonly KButton _screen = new KButton(KButtonKind.Primary) { Text = "Ver pantalla" };
         private readonly KButton _wifi = new KButton(KButtonKind.Secondary) { Text = "Activar Wi‑Fi" };
+        private readonly KButton _appButton = new KButton(KButtonKind.Secondary);
+        private string _appButtonText;
         private readonly KButton _ipToggle = new KButton(KButtonKind.Link) { Text = "Conectar por IP", TextAlign = ContentAlignment.MiddleLeft };
         private readonly TextBox _ipBox = new TextBox();
         private readonly KButton _ipGo = new KButton(KButtonKind.Secondary) { Text = "Conectar" };
@@ -50,6 +52,7 @@ namespace Kiddo.UI
         public event Action ExitClicked;
         public event Action PinClicked;
         public event Action OpenFolderClicked;
+        public event Action AppButtonClicked;
         public event Action ChangeFolderClicked;
 
         private const string HelpText =
@@ -132,6 +135,7 @@ namespace Kiddo.UI
             _screen.Click += (s, e) => { var h = ScreenClicked; if (h != null) h(); };
             _wifi.Click += (s, e) => { var h = EnableWifiClicked; if (h != null) h(); };
             _ipGo.Click += (s, e) => FireConnectIp();
+            _appButton.Click += (s, e) => { var h = AppButtonClicked; if (h != null) h(); };
             _ipToggle.Click += (s, e) => { _showIp = !_showIp; Relayout(); if (_showIp) _ipBox.Focus(); };
             _helpLink.Click += (s, e) => { _showHelp = !_showHelp; Relayout(); };
             _exitLink.Click += (s, e) => { var h = ExitClicked; if (h != null) h(); };
@@ -139,7 +143,7 @@ namespace Kiddo.UI
 
             Controls.AddRange(new Control[]
             {
-                _title, _version, _card, _approval, _approve, _reject, _message, _screen, _wifi, _ipToggle, _ipBox, _ipGo,
+                _title, _version, _card, _approval, _approve, _reject, _message, _screen, _wifi, _appButton, _ipToggle, _ipBox, _ipGo,
                 _filesLabel, _openFolder, _changeFolder, _help, _helpLink, _pinLink, _exitLink,
             });
 
@@ -229,6 +233,14 @@ namespace Kiddo.UI
             if (snap.Connected) _showIp = false;
             Relayout();
             if (Visible) PlaceNearClock();
+        }
+
+        /// <summary>Estado de la app kiddo del teléfono: conectada o no, y el botón a mostrar (o null).</summary>
+        public void SetAppState(bool linked, string buttonText)
+        {
+            _card.AppLinked = linked;
+            _appButtonText = buttonText;
+            Relayout();
         }
 
         /// <summary>Muestra la carpeta donde se guardan los archivos recibidos.</summary>
@@ -335,6 +347,15 @@ namespace Kiddo.UI
                 y += _wifi.Height + Dpi.S(8);
             }
 
+            _appButton.Visible = _appButtonText != null;
+            if (_appButton.Visible)
+            {
+                _appButton.Text = _appButtonText;
+                _appButton.Enabled = !busy;
+                _appButton.Bounds = new Rectangle(pad, y, inner, Dpi.S(32));
+                y += _appButton.Height + Dpi.S(8);
+            }
+
             bool offline = _snap.State == PhoneState.Disconnected;
             _ipToggle.Visible = offline;
             if (offline)
@@ -413,6 +434,12 @@ namespace Kiddo.UI
                 BackColor = Theme.Background;
             }
 
+            private bool _appLinked;
+            public bool AppLinked
+            {
+                set { _appLinked = value; Invalidate(); }
+            }
+
             public PhoneSnapshot Snapshot
             {
                 set { _snap = value ?? new PhoneSnapshot(); Invalidate(); }
@@ -442,6 +469,12 @@ namespace Kiddo.UI
                     case PhoneState.Unauthorized: stateColor = Theme.StatusWaiting; status = "Esperando permiso en el teléfono"; break;
                     case PhoneState.NoTools: stateColor = Theme.TextError; status = "kiddo no está completo"; break;
                     default: stateColor = Theme.StatusOff; status = "Desconectado"; break;
+                }
+                if (_appLinked)
+                {
+                    // La app del teléfono puede estar conectada aunque adb no lo esté (ej. tras reiniciar el teléfono).
+                    if (!_snap.Connected) { stateColor = Theme.Accent; status = "App conectada"; }
+                    else status += " · app activa";
                 }
 
                 // Círculo con el teléfono

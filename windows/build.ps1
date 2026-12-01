@@ -25,6 +25,9 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 Copy-Item (Join-Path $out 'kiddo.exe') $stage
 Copy-Item (Join-Path $out 'kiddo.exe.config') $stage -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $PSScriptRoot 'tools') (Join-Path $stage 'tools') -Recurse
+# App del teléfono (la compila GitHub; kiddo la instala en el teléfono con un clic)
+$apk = Join-Path $PSScriptRoot 'kiddo.apk'
+if (Test-Path $apk) { Copy-Item $apk $stage } else { Write-Warning "No hay kiddo.apk: el .zip va sin la app del teléfono." }
 
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path $stage -DestinationPath $zip

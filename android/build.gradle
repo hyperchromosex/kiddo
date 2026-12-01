@@ -1,0 +1,4 @@
+// kiddo para Android: Java puro, sin librerías externas (la app pesa muy poco).
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

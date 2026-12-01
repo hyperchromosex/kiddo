@@ -1,0 +1,437 @@
+package com.kiddo.app;
+
+import android.app.DownloadManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.MediaScannerConnection;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.Log;
+import android.webkit.MimeTypeMap;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.net.DatagramPacket;
+import java.net.InetAddress;
+import java.net.MulticastSocket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Mantiene la conexión con el PC en segundo plano: portapapeles automático,
+ * avisos de archivos que llegan y envío de archivos al PC.
+ */
+public class LinkService extends Service implements LinkClient.Listener {
+    private static final String TAG = "kiddo";
+
+    static final String ACTION_SEND_FILES = "com.kiddo.app.SEND_FILES";
+    static final String ACTION_SEND_TEXT = "com.kiddo.app.SEND_TEXT";
+    static final String EXTRA_TEXT = "text";
+
+    private static final String CH_LINK = "link";
+    private static final String CH_FILES = "files";
+    private static final int ID_LINK = 1;
+    private static final int ID_FILES = 2;
+
+    // ---- Estado que muestra la pantalla principal
+    static final int SEARCHING = 0, CONNECTED = 1, UNPAIRED = 2;
+    static volatile int state = SEARCHING;
+    static volatile String connectedPc = "";
+    private static volatile Runnable uiListener;
+
+    static void setUiListener(Runnable r) { uiListener = r; }
+
+    /** Arranca el servicio si el teléfono está emparejado. */
+    static void start(Context context) {
+        if (!new Prefs(context).isPaired()) {
+            state = UNPAIRED;
+            return;
+        }
+        try {
+            context.startForegroundService(new Intent(context, LinkService.class));
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo iniciar el servicio: " + e);
+        }
+    }
+
+    private Prefs prefs;
+    private Handler main;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private volatile boolean running;
+    private volatile LinkClient client;
+    private volatile String clientHost;
+    private Thread loop;
+    private final Object wake = new Object();
+    private ClipboardManager clipboard;
+    private String lastRemoteClip;
+    private ConnectivityManager.NetworkCallback networkCallback;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        prefs = new Prefs(this);
+        main = new Handler(Looper.getMainLooper());
+        createChannels();
+        goForeground();
+
+        clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        clipboard.addPrimaryClipChangedListener(clipListener);
+
+        // Al cambiar de red (por ejemplo, al llegar a casa) se busca el PC de inmediato.
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) {
+                kick();
+            }
+        };
+        try {
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception ignored) {
+        }
+
+        running = true;
+        loop = new Thread(this::connectLoop, "kiddo-link");
+        loop.start();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String action = intent.getAction();
+            if (ACTION_SEND_TEXT.equals(action)) {
+                String text = intent.getStringExtra(EXTRA_TEXT);
+                if (text != null && !text.isEmpty()) sendText(text);
+            } else if (ACTION_SEND_FILES.equals(action)) {
+                sendFiles(extractUris(intent));
+            }
+        }
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        LinkClient c = client;
+        if (c != null) c.close();
+        kick();
+        clipboard.removePrimaryClipChangedListener(clipListener);
+        try {
+            ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(networkCallback);
+        } catch (Exception ignored) {
+        }
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------ conexión
+
+    private void connectLoop() {
+        int failures = 0;
+        while (running) {
+            if (!prefs.isPaired()) {
+                setState(UNPAIRED, "");
+                stopSelf();
+                return;
+            }
+            setState(SEARCHING, "");
+
+            boolean connected = false;
+            for (String host : prefs.hosts()) {
+                if (!running) return;
+                if (tryHost(host)) { connected = true; break; }
+            }
+            if (!connected && running) {
+                // No respondió ninguna IP conocida: escuchar el "faro" del PC un rato.
+                String host = listenForBeacon(12_000);
+                if (host != null) connected = tryHost(host);
+            }
+
+            failures = connected ? 0 : Math.min(failures + 1, 6);
+            if (running) sleep(connected ? 1000 : 2000L * failures);
+        }
+    }
+
+    /** Conecta y atiende la conexión hasta que se corte. Devuelve true si llegó a conectarse. */
+    private boolean tryHost(String host) {
+        LinkClient c = new LinkClient(prefs, this, appVersion());
+        if (!c.connect(host, 2500)) return false;
+        client = c;
+        clientHost = host;
+        try {
+            c.run(host);
+        } catch (SecurityException e) {
+            Log.w(TAG, "Rechazado: " + e.getMessage());
+        } catch (Exception e) {
+            Log.i(TAG, "Conexión terminada: " + e.getMessage());
+        } finally {
+            client = null;
+            c.close();
+        }
+        return true;
+    }
+
+    private String listenForBeacon(int timeoutMs) {
+        WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        WifiManager.MulticastLock lock = wifi.createMulticastLock("kiddo");
+        lock.setReferenceCounted(false);
+        MulticastSocket socket = null;
+        try {
+            lock.acquire();
+            socket = new MulticastSocket(prefs.linkPort());
+            socket.joinGroup(InetAddress.getByName("224.0.0.167"));
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            byte[] buf = new byte[2048];
+            while (running && System.currentTimeMillis() < deadline) {
+                socket.setSoTimeout((int) Math.max(200, deadline - System.currentTimeMillis()));
+                DatagramPacket packet = new DatagramPacket(buf, buf.length);
+                try {
+                    socket.receive(packet);
+                } catch (SocketTimeoutException e) {
+                    break;
+                }
+                try {
+                    JSONObject msg = new JSONObject(new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8));
+                    if (msg.optInt("kiddo") == 1 && prefs.fingerprint().equalsIgnoreCase(msg.optString("fp"))) {
+                        return packet.getAddress().getHostAddress();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception e) {
+            Log.i(TAG, "Faro: " + e.getMessage());
+        } finally {
+            if (socket != null) socket.close();
+            if (lock.isHeld()) lock.release();
+        }
+        return null;
+    }
+
+    private void sleep(long ms) {
+        synchronized (wake) {
+            try {
+                wake.wait(ms);
+            } catch (InterruptedException ignored) {
+            }
+        }
+    }
+
+    private void kick() {
+        synchronized (wake) {
+            wake.notifyAll();
+        }
+    }
+
+    // ------------------------------------------------------------------ LinkClient.Listener
+
+    @Override
+    public void onConnected(String pcName, String host) {
+        prefs.setLastHost(host);
+        setState(CONNECTED, pcName);
+    }
+
+    @Override
+    public void onClip(String text) {
+        main.post(() -> {
+            lastRemoteClip = text;
+            try {
+                clipboard.setPrimaryClip(ClipData.newPlainText("kiddo", text));
+            } catch (Exception e) {
+                Log.w(TAG, "Portapapeles: " + e);
+            }
+        });
+    }
+
+    @Override
+    public void onFiles(List<String> paths) {
+        String[] arr = paths.toArray(new String[0]);
+        final int total = arr.length;
+        // Registrar en la galería y avisar. Con un archivo, el aviso lo abre directo.
+        MediaScannerConnection.scanFile(this, arr, null, (path, uri) -> {
+            if (total == 1) notifyFile(path, uri);
+        });
+        if (total > 1) {
+            Intent open = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            notifyFiles("Llegaron " + total + " archivos del PC", "Están en Download/kiddo", open);
+        }
+    }
+
+    private void notifyFile(String path, Uri uri) {
+        String name = new File(path).getName();
+        Intent open;
+        if (uri != null) {
+            String ext = MimeTypeMap.getFileExtensionFromUrl(name);
+            String mime = ext == null ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase());
+            open = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, mime != null ? mime : "*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        } else {
+            open = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        notifyFiles("Llegó del PC: " + name, "Toca para abrirlo", open);
+    }
+
+    // ------------------------------------------------------------------ portapapeles
+
+    private final ClipboardManager.OnPrimaryClipChangedListener clipListener = () -> {
+        // En Android 9 esto funciona siempre; desde Android 10 solo con la app abierta.
+        String text = readClipboard();
+        if (text == null || text.isEmpty() || text.equals(lastRemoteClip)) return;
+        lastRemoteClip = text;
+        LinkClient c = client;
+        if (c != null && c.isOpen()) io.execute(() -> c.sendClip(text));
+    };
+
+    private String readClipboard() {
+        try {
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return null;
+            CharSequence cs = clip.getItemAt(0).coerceToText(this);
+            return cs == null ? null : cs.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ enviar al PC
+
+    private void sendText(String text) {
+        LinkClient c = client;
+        if (c == null || !c.isOpen()) {
+            toast("Tu PC no está conectado");
+            return;
+        }
+        lastRemoteClip = text;
+        io.execute(() -> {
+            c.sendClip(text);
+            toast("Copiado en el portapapeles del PC");
+        });
+    }
+
+    private void sendFiles(List<Uri> uris) {
+        if (uris.isEmpty()) return;
+        String host = clientHost != null && client != null ? clientHost : prefs.lastHost();
+        if (host == null || host.isEmpty()) {
+            toast("No encuentro tu PC. Revisa que kiddo esté abierto en el PC.");
+            return;
+        }
+        final String target = host;
+        notifyFiles("Enviando al PC…", uris.size() == 1 ? "1 archivo" : uris.size() + " archivos", null);
+        io.execute(() -> {
+            try {
+                int sent = Uploader.upload(this, prefs, target, uris);
+                notifyFiles("Enviado al PC", sent == 1 ? "1 archivo" : sent + " archivos", null);
+            } catch (Exception e) {
+                Log.w(TAG, "Envío: " + e);
+                notifyFiles("No se pudo enviar al PC", String.valueOf(e.getMessage()), null);
+            }
+        });
+    }
+
+    static List<Uri> extractUris(Intent intent) {
+        List<Uri> list = new ArrayList<>();
+        ClipData clip = intent.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null && !list.contains(u)) list.add(u);
+            }
+        }
+        if (intent.getData() != null && !list.contains(intent.getData())) list.add(intent.getData());
+        return list;
+    }
+
+    // ------------------------------------------------------------------ avisos
+
+    private void setState(int newState, String pc) {
+        state = newState;
+        connectedPc = pc;
+        updateForegroundNotification();
+        Runnable r = uiListener;
+        if (r != null) main.post(r);
+    }
+
+    private void createChannels() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        NotificationChannel link = new NotificationChannel(CH_LINK, "Conexión con el PC", NotificationManager.IMPORTANCE_MIN);
+        link.setShowBadge(false);
+        nm.createNotificationChannel(link);
+        nm.createNotificationChannel(new NotificationChannel(CH_FILES, "Archivos", NotificationManager.IMPORTANCE_DEFAULT));
+    }
+
+    private Notification linkNotification() {
+        String text = state == CONNECTED ? "Conectado a " + connectedPc : "Buscando tu PC…";
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Builder(this, CH_LINK)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("kiddo")
+                .setContentText(text)
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setShowWhen(false)
+                .build();
+    }
+
+    private void goForeground() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(ID_LINK, linkNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        } else {
+            startForeground(ID_LINK, linkNotification());
+        }
+    }
+
+    private void updateForegroundNotification() {
+        getSystemService(NotificationManager.class).notify(ID_LINK, linkNotification());
+    }
+
+    private void notifyFiles(String title, String text, Intent open) {
+        Notification.Builder b = new Notification.Builder(this, CH_FILES)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true);
+        if (open != null) {
+            b.setContentIntent(PendingIntent.getActivity(this, (int) System.currentTimeMillis(), open,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
+        getSystemService(NotificationManager.class).notify(ID_FILES, b.build());
+    }
+
+    private void toast(String text) {
+        main.post(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
+    }
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+}
