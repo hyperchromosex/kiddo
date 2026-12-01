@@ -47,6 +47,7 @@ public class LinkService extends Service implements LinkClient.Listener {
     static final String ACTION_SEND_FILES = "com.kiddo.app.SEND_FILES";
     static final String ACTION_SEND_TEXT = "com.kiddo.app.SEND_TEXT";
     static final String EXTRA_TEXT = "text";
+    static final String ACTION_STOP = "com.kiddo.app.STOP";
 
     private static final String CH_LINK = "link";
     private static final String CH_FILES = "files";
@@ -54,17 +55,22 @@ public class LinkService extends Service implements LinkClient.Listener {
     private static final int ID_FILES = 2;
 
     // ---- Estado que muestra la pantalla principal
-    static final int SEARCHING = 0, CONNECTED = 1, UNPAIRED = 2;
+    static final int SEARCHING = 0, CONNECTED = 1, UNPAIRED = 2, PAUSED = 3;
     static volatile int state = SEARCHING;
     static volatile String connectedPc = "";
     private static volatile Runnable uiListener;
 
     static void setUiListener(Runnable r) { uiListener = r; }
 
-    /** Arranca el servicio si el teléfono está emparejado. */
+    /** Arranca el servicio si el teléfono está emparejado y no está en pausa. */
     static void start(Context context) {
-        if (!new Prefs(context).isPaired()) {
+        Prefs prefs = new Prefs(context);
+        if (!prefs.isPaired()) {
             state = UNPAIRED;
+            return;
+        }
+        if (prefs.paused()) {
+            state = PAUSED;
             return;
         }
         try {
@@ -72,6 +78,21 @@ public class LinkService extends Service implements LinkClient.Listener {
         } catch (Exception e) {
             Log.w(TAG, "No se pudo iniciar el servicio: " + e);
         }
+    }
+
+    /** Quita la pausa y empieza a buscar el PC (botón "Buscar mi PC", o el PC al abrir kiddo). */
+    static void resume(Context context) {
+        new Prefs(context).setPaused(false);
+        start(context);
+    }
+
+    /** Deja de buscar el PC hasta que se pida de nuevo. */
+    static void pause(Context context) {
+        new Prefs(context).setPaused(true);
+        state = PAUSED;
+        context.stopService(new Intent(context, LinkService.class));
+        Runnable r = uiListener;
+        if (r != null) new Handler(Looper.getMainLooper()).post(r);
     }
 
     private Prefs prefs;
@@ -119,6 +140,10 @@ public class LinkService extends Service implements LinkClient.Listener {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null) {
             String action = intent.getAction();
+            if (ACTION_STOP.equals(action)) {
+                pause(this);
+                return START_NOT_STICKY;
+            }
             if (ACTION_SEND_TEXT.equals(action)) {
                 String text = intent.getStringExtra(EXTRA_TEXT);
                 if (text != null && !text.isEmpty()) sendText(text);
@@ -137,6 +162,7 @@ public class LinkService extends Service implements LinkClient.Listener {
     @Override
     public void onDestroy() {
         running = false;
+        if (prefs.paused()) state = PAUSED;
         LinkClient c = client;
         if (c != null) c.close();
         kick();
@@ -154,6 +180,10 @@ public class LinkService extends Service implements LinkClient.Listener {
     private void connectLoop() {
         int failures = 0;
         while (running) {
+            if (prefs.paused()) {
+                stopSelf();
+                return;
+            }
             if (!prefs.isPaired()) {
                 setState(UNPAIRED, "");
                 stopSelf();
@@ -253,6 +283,12 @@ public class LinkService extends Service implements LinkClient.Listener {
     public void onConnected(String pcName, String host) {
         prefs.setLastHost(host);
         setState(CONNECTED, pcName);
+    }
+
+    @Override
+    public void onBye() {
+        // kiddo se cerró en el PC: dejar de buscar hasta que vuelva a abrirse.
+        main.post(() -> pause(this));
     }
 
     @Override
@@ -369,6 +405,7 @@ public class LinkService extends Service implements LinkClient.Listener {
     // ------------------------------------------------------------------ avisos
 
     private void setState(int newState, String pc) {
+        if (!running && newState != CONNECTED) return; // ya se detuvo
         state = newState;
         connectedPc = pc;
         updateForegroundNotification();
@@ -388,11 +425,15 @@ public class LinkService extends Service implements LinkClient.Listener {
         String text = state == CONNECTED ? "Conectado a " + connectedPc : "Buscando tu PC…";
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stop = PendingIntent.getService(this, 1,
+                new Intent(this, LinkService.class).setAction(ACTION_STOP),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, CH_LINK)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("kiddo")
                 .setContentText(text)
                 .setContentIntent(open)
+                .addAction(new Notification.Action.Builder(null, "Detener", stop).build())
                 .setOngoing(true)
                 .setShowWhen(false)
                 .build();

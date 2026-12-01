@@ -115,6 +115,12 @@ namespace Kiddo.Core.Link
             return null;
         }
 
+        /// <summary>Le avisa a la app del teléfono (en pausa) que kiddo se abrió en el PC.</summary>
+        public static void Wake(string serial)
+        {
+            Adb.Shell(serial, "am broadcast -a " + Package + ".WAKE -n " + Package + "/.PairReceiver", 10000);
+        }
+
         public static string HashToken(string token)
         {
             using (var sha = SHA256.Create())

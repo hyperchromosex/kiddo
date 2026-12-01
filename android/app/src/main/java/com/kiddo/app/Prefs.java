@@ -43,6 +43,11 @@ final class Prefs {
 
     String lastHost() { return p.getString("lastHost", ""); }
 
+    /** En pausa: no buscar el PC hasta que el usuario (o el PC) lo pida. */
+    boolean paused() { return p.getBoolean("paused", false); }
+
+    void setPaused(boolean paused) { p.edit().putBoolean("paused", paused).apply(); }
+
     /** Identificador propio del teléfono (se crea una vez). */
     String phoneId() {
         String id = p.getString("id", "");
@@ -62,6 +67,7 @@ final class Prefs {
                 .putString("fp", fp.toLowerCase())
                 .putString("token", token)
                 .putString("lastHost", "")
+                .putBoolean("paused", false)
                 .apply();
     }
 }

@@ -103,6 +103,10 @@ namespace Kiddo.Core.Link
             if (s != null) Drop(s);
         }
 
+        /// <summary>Avisa a la app del teléfono que kiddo se cierra (para que deje de buscar).</summary>
+        public void SendBye() =>
+            Send(new Dictionary<string, object> { { "t", "bye" } });
+
         public void SendClip(string text) =>
             Send(new Dictionary<string, object> { { "t", "clip" }, { "text", text } });
 

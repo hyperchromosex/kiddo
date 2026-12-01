@@ -28,6 +28,8 @@ final class LinkClient {
         void onConnected(String pcName, String host);
         void onClip(String text);
         void onFiles(List<String> paths);
+        /** kiddo se cerró en el PC. */
+        void onBye();
     }
 
     private static final int PING_EVERY_MS = 25_000;
@@ -114,6 +116,9 @@ final class LinkClient {
                         if (arr != null) for (int i = 0; i < arr.length(); i++) paths.add(arr.getString(i));
                         if (!paths.isEmpty()) listener.onFiles(paths);
                         break;
+                    case "bye":
+                        listener.onBye();
+                        return;
                     default:
                         break; // pong u otros
                 }

@@ -179,7 +179,12 @@ namespace Kiddo
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 AppStatus status;
-                try { status = PhoneApp.Check(serial, hasToken); }
+                try
+                {
+                    status = PhoneApp.Check(serial, hasToken);
+                    // Si la app del teléfono quedó en pausa al cerrar kiddo, despertarla.
+                    if (status == AppStatus.Ready || status == AppStatus.Outdated) PhoneApp.Wake(serial);
+                }
                 catch (Exception ex) { Log.Error("Revisar app del teléfono", ex); status = AppStatus.Unknown; }
                 _ui.Post(__ => { _appStatus = status; RefreshAppUi(); }, null);
             });
@@ -496,6 +501,15 @@ namespace Kiddo
             _tray.Visible = false;
             _panel.Hide();
             if (_pinTimer != null) _pinTimer.Dispose();
+
+            // Avisar a la app del teléfono para que deje de buscar el PC.
+            if (_link != null && _link.IsConnected)
+            {
+                var link = _link;
+                var t = new Thread(() => link.SendBye()) { IsBackground = true };
+                t.Start();
+                t.Join(1500);
+            }
 
             _mirror.Dispose();
             _phone.Dispose();

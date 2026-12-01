@@ -12,6 +12,12 @@ import android.util.Log;
 public class PairReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        // El PC abrió kiddo: volver a buscarlo.
+        if ("com.kiddo.app.WAKE".equals(intent.getAction())) {
+            if (new Prefs(context).isPaired()) LinkService.resume(context);
+            setResultCode(1);
+            return;
+        }
         String fp = intent.getStringExtra("fp");
         String token = intent.getStringExtra("token");
         if (fp == null || token == null || fp.length() != 64 || token.length() < 32) {
@@ -28,7 +34,7 @@ public class PairReceiver extends BroadcastReceiver {
                 token);
         Log.i("kiddo", "Emparejado con " + intent.getStringExtra("pc"));
         setResultCode(1);
-        LinkService.start(context);
+        LinkService.resume(context);
     }
 
     private static String nz(String s) {

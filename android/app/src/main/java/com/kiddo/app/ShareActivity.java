@@ -22,6 +22,9 @@ public class ShareActivity extends Activity {
                 return;
             }
 
+            // Si estaba en pausa, compartir algo al PC vuelve a activar la conexión.
+            if (new Prefs(this).paused()) LinkService.resume(this);
+
             ArrayList<Uri> uris = new ArrayList<>();
             if (Intent.ACTION_SEND_MULTIPLE.equals(in.getAction())) {
                 ArrayList<Uri> list = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM);

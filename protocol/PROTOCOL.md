@@ -40,6 +40,11 @@ El PC ya está conectado al teléfono por adb (cable o Wi‑Fi), y adb solo func
 | `ping` / `pong` | ambos | — |
 | `clip` | ambos | `text` |
 | `files` | PC → teléfono | `paths` (archivos que el PC acaba de copiar por adb) |
+| `bye` | PC → teléfono | kiddo se cierra en el PC: la app deja de buscar (pausa) |
+
+Al abrir kiddo, el PC despierta a la app en pausa por adb:
+`am broadcast -a com.kiddo.app.WAKE -n com.kiddo.app/.PairReceiver` (mismo permiso DUMP).
+En el teléfono también se puede pausar o reanudar a mano (botón o notificación "Detener").
 
 El teléfono envía `ping` cada 25 s; el PC cierra si no recibe nada en 75 s.
 

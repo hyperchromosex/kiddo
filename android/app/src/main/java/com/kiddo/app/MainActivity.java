@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
 
     private TextView pcName, status, message, tip;
     private ImageView statusIcon;
-    private Button sendFile, sendClip;
+    private Button sendFile, sendClip, toggleSearch;
     private Prefs prefs;
 
     @Override
@@ -36,6 +36,12 @@ public class MainActivity extends Activity {
         statusIcon = findViewById(R.id.statusIcon);
         sendFile = findViewById(R.id.sendFile);
         sendClip = findViewById(R.id.sendClip);
+        toggleSearch = findViewById(R.id.toggleSearch);
+        toggleSearch.setOnClickListener(v -> {
+            if (LinkService.state == LinkService.PAUSED) LinkService.resume(this);
+            else LinkService.pause(this);
+            render();
+        });
 
         try {
             String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -76,6 +82,11 @@ public class MainActivity extends Activity {
                 status.setText("Conectado");
                 color = getColor(R.color.accent);
                 break;
+            case LinkService.PAUSED:
+                pcName.setText(prefs.pcName().isEmpty() ? "Tu PC" : prefs.pcName());
+                status.setText("En pausa");
+                color = getColor(R.color.status_off);
+                break;
             case LinkService.UNPAIRED:
                 pcName.setText("Sin emparejar");
                 status.setText("Falta conectar con tu PC");
@@ -95,9 +106,16 @@ public class MainActivity extends Activity {
         sendFile.setAlpha(connected ? 1f : 0.45f);
         sendClip.setAlpha(connected ? 1f : 0.45f);
 
+        toggleSearch.setVisibility(paired ? View.VISIBLE : View.GONE);
+        toggleSearch.setText(st == LinkService.PAUSED ? "Buscar mi PC"
+                : st == LinkService.CONNECTED ? "Desconectar" : "Detener búsqueda");
+
         if (!paired) {
             showMessage("Conecta el teléfono al PC con el cable, abre kiddo en el PC y toca " +
                     "“Instalar app kiddo en el teléfono”. Se empareja solo.");
+        } else if (st == LinkService.PAUSED) {
+            showMessage("kiddo no está buscando tu PC. Vuelve a buscar solo cuando abras kiddo en el PC, " +
+                    "o al tocar “Buscar mi PC”.");
         } else if (st == LinkService.SEARCHING) {
             showMessage("El PC y el teléfono deben estar en el mismo Wi‑Fi, con kiddo abierto en el PC.");
         } else {
