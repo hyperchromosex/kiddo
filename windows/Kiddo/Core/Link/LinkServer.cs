@@ -95,6 +95,14 @@ namespace Kiddo.Core.Link
             }
         }
 
+        /// <summary>Cierra la conexión actual (por ejemplo, antes de emparejar de nuevo).</summary>
+        public void DropCurrent()
+        {
+            Session s;
+            lock (_lock) s = _current;
+            if (s != null) Drop(s);
+        }
+
         public void SendClip(string text) =>
             Send(new Dictionary<string, object> { { "t", "clip" }, { "text", text } });
 

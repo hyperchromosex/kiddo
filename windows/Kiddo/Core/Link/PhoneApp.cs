@@ -106,11 +106,8 @@ namespace Kiddo.Core.Link
                       " --es fp " + q(pcFingerprint) +
                       " --es token " + q(token);
             var pair = Adb.Shell(serial, cmd, 15000);
-            if (!pair.Output.Contains("result=") && !pair.Output.Contains("Broadcast completed"))
-            {
-                Log.Error("Emparejar: " + pair.AllText);
-                return "No se pudo emparejar la app del teléfono.";
-            }
+            Log.Info("Emparejar (respuesta del teléfono): " + pair.AllText.Replace("\r", " ").Replace("\n", " "));
+            // El éxito real se confirma cuando la app se conecta con el token nuevo (lo revisa KiddoApp).
 
             // Abrir la app para que arranque su conexión (y para que veas que quedó lista).
             Adb.Shell(serial, "am start -n " + Package + "/.MainActivity", 10000);

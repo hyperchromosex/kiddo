@@ -210,6 +210,7 @@ namespace Kiddo
             _phone.ShowMessage(_appStatus == AppStatus.NeedsPairing ? "Emparejando…" : "Instalando la app en el teléfono…", false);
 
             var serial = snap.Serial;
+            _link.DropCurrent();
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string error;
@@ -219,6 +220,8 @@ namespace Kiddo
                     {
                         _settings.LinkTokenHash = hash;
                         _settings.Save();
+                        // Cortar cualquier conexión con el token viejo: solo vale la que llegue con el nuevo.
+                        _link.DropCurrent();
                     });
                 }
                 catch (Exception ex)
@@ -226,12 +229,25 @@ namespace Kiddo
                     Log.Error("Instalar app del teléfono", ex);
                     error = "Algo salió mal al instalar la app.";
                 }
+                // Confirmar de verdad: esperar a que la app se conecte con el token nuevo (hasta 25 s).
+                if (error == null)
+                {
+                    bool linked = false;
+                    for (int i = 0; i < 50 && !linked; i++)
+                    {
+                        Thread.Sleep(500);
+                        var l = _link;
+                        linked = l != null && l.IsConnected;
+                    }
+                    if (!linked)
+                        error = "La app quedó instalada, pero no logró conectarse. Revisa que el teléfono y el PC estén en el mismo Wi‑Fi.";
+                }
                 _ui.Post(__ =>
                 {
                     _appBusy = false;
                     _appStatus = error == null ? AppStatus.Ready : AppStatus.Unknown;
                     _appCheckedSerial = error == null ? serial : null;
-                    _phone.ShowMessage(error ?? "Listo. La app kiddo quedó instalada en tu teléfono.", error != null);
+                    _phone.ShowMessage(error ?? "Listo. La app kiddo quedó instalada y conectada.", error != null);
                     RefreshAppUi();
                 }, null);
             });

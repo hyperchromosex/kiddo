@@ -100,11 +100,15 @@ namespace Kiddo.UI
 
             _message.Font = Theme.Body();
             _message.ForeColor = Theme.TextSecondary;
-            _message.AutoSize = true;
+            _message.AutoSize = false;
+            _message.Padding = Padding.Empty;
+            _message.UseMnemonic = false;
 
             _approval.Font = Theme.Body();
             _approval.ForeColor = Theme.Text;
-            _approval.AutoSize = true;
+            _approval.AutoSize = false;
+            _approval.Padding = Padding.Empty;
+            _approval.UseMnemonic = false;
             _approve.Click += (s, e) => AnswerApproval(true);
             _reject.Click += (s, e) => AnswerApproval(false);
 
@@ -118,7 +122,9 @@ namespace Kiddo.UI
             _help.Text = HelpText;
             _help.Font = Theme.Small();
             _help.ForeColor = Theme.TextSecondary;
-            _help.AutoSize = true;
+            _help.AutoSize = false;
+            _help.Padding = Padding.Empty;
+            _help.UseMnemonic = false;
             _help.Visible = false;
 
             _ipBox.BorderStyle = BorderStyle.FixedSingle;
@@ -314,9 +320,9 @@ namespace Kiddo.UI
             if (asking)
             {
                 _approval.Text = _approvalText;
-                _approval.MaximumSize = new Size(inner, 0);
-                _approval.Location = new Point(pad - Dpi.S(3), y);
-                y += _approval.GetPreferredSize(new Size(inner, 0)).Height + Dpi.S(8);
+                int ah = MeasureHeight(_approvalText, _approval.Font, inner);
+                _approval.Bounds = new Rectangle(pad, y, inner, ah);
+                y += ah + Dpi.S(8);
                 int half = (inner - Dpi.S(8)) / 2;
                 _approve.Bounds = new Rectangle(pad, y, half, Dpi.S(32));
                 _reject.Bounds = new Rectangle(pad + half + Dpi.S(8), y, inner - half - Dpi.S(8), Dpi.S(32));
@@ -326,11 +332,15 @@ namespace Kiddo.UI
             _message.Text = _snap.Message ?? "";
             _message.ForeColor = _snap.MessageIsError ? Theme.TextError : Theme.TextSecondary;
             _message.MaximumSize = new Size(inner, 0);
-            _message.Visible = _message.Text.Length > 0;
-            if (_message.Visible)
+            // Ojo: en WinForms, leer .Visible de un control da false si el panel está oculto,
+            // así que el diseño usa variables propias y nunca lee .Visible.
+            bool showMessage = _message.Text.Length > 0;
+            _message.Visible = showMessage;
+            if (showMessage)
             {
-                _message.Location = new Point(pad - Dpi.S(3), y);
-                y += _message.GetPreferredSize(new Size(inner, 0)).Height + Dpi.S(12);
+                int h = MeasureHeight(_message.Text, _message.Font, inner);
+                _message.Bounds = new Rectangle(pad, y, inner, h);
+                y += h + Dpi.S(12);
             }
 
             bool busy = _snap.Busy;
@@ -339,16 +349,18 @@ namespace Kiddo.UI
             _screen.Bounds = new Rectangle(pad, y, inner, Dpi.S(36));
             y += _screen.Height + Dpi.S(8);
 
-            _wifi.Visible = _snap.CanEnableWifi;
+            bool showWifi = _snap.CanEnableWifi;
+            _wifi.Visible = showWifi;
             _wifi.Enabled = !busy;
-            if (_wifi.Visible)
+            if (showWifi)
             {
                 _wifi.Bounds = new Rectangle(pad, y, inner, Dpi.S(32));
                 y += _wifi.Height + Dpi.S(8);
             }
 
-            _appButton.Visible = _appButtonText != null;
-            if (_appButton.Visible)
+            bool showApp = _appButtonText != null;
+            _appButton.Visible = showApp;
+            if (showApp)
             {
                 _appButton.Text = _appButtonText;
                 _appButton.Enabled = !busy;
@@ -387,9 +399,9 @@ namespace Kiddo.UI
             _help.Visible = _showHelp;
             if (_showHelp)
             {
-                _help.MaximumSize = new Size(inner, 0);
-                _help.Location = new Point(pad - Dpi.S(3), y + Dpi.S(4));
-                y += _help.GetPreferredSize(new Size(inner, 0)).Height + Dpi.S(12);
+                int hh = MeasureHeight(_help.Text, _help.Font, inner);
+                _help.Bounds = new Rectangle(pad, y + Dpi.S(4), inner, hh);
+                y += hh + Dpi.S(12);
             }
 
             y += Dpi.S(12); // espacio antes de la línea del pie
@@ -403,6 +415,15 @@ namespace Kiddo.UI
             ClientSize = new Size(width, y);
             ResumeLayout(false);
             Invalidate();
+        }
+
+        /// <summary>Alto exacto de un texto que se parte en varias líneas dentro de un ancho.</summary>
+        private static int MeasureHeight(string text, Font font, int width)
+        {
+            // Se mide un poco más angosto que el control para que nunca se parta distinto al dibujarlo.
+            var size = TextRenderer.MeasureText(text ?? "", font, new Size(Math.Max(10, width - Dpi.S(8)), int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+            return size.Height + Dpi.S(4);
         }
 
         /// <summary>Coloca el panel junto al reloj, según dónde esté la barra de tareas.</summary>
