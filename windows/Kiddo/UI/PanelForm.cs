@@ -355,8 +355,7 @@ namespace Kiddo.UI
                 int cy = (Height - circle) / 2;
                 using (var b = new SolidBrush(Color.FromArgb(0x38, 0x38, 0x38)))
                     g.FillEllipse(b, cx, cy, circle, circle);
-                TrayIcons.DrawPhone(g, new RectangleF(cx + circle * 0.25f, cy + circle * 0.22f, circle * 0.5f, circle * 0.56f),
-                    stateColor, _snap.Connected, Color.FromArgb(0x38, 0x38, 0x38));
+                TrayIcons.DrawPhone(g, new RectangleF(cx + circle * 0.25f, cy + circle * 0.2f, circle * 0.5f, circle * 0.6f), stateColor);
 
                 int textX = cx + circle + Dpi.S(12);
                 int textW = Width - textX - Dpi.S(12);

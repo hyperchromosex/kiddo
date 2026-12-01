@@ -10,7 +10,7 @@ Conecta un teléfono Android con un PC Windows por Wi‑Fi: ver y controlar la p
 
 1. Descarga el `.zip` más reciente desde **Releases** (`kiddo-vX.Y.Z-windows.zip`), descomprímelo y abre `kiddo.exe`.
    Windows puede mostrar "Windows protegió tu PC": toca **Más información → Ejecutar de todas formas** (pasa porque la app aún no está firmada).
-2. Aparece una estrella junto al reloj: ese es kiddo (con un puntito azul cuando el teléfono está conectado). Haz clic en ella para abrir el panel.
+2. Aparece un celular junto al reloj: ese es kiddo. Gris = desconectado, azul = conectado, amarillo = falta tocar "Permitir" en el teléfono. Haz clic en él para abrir el panel.
    Guarda la carpeta de kiddo en un lugar fijo (por ejemplo `C:\kiddo`): Windows recuerda el ícono por la ubicación del programa.
 3. **Solo la primera vez**, prepara el teléfono:
    - Ajustes › Acerca del teléfono: toca 7 veces "Número de compilación".

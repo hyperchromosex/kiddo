@@ -8,10 +8,9 @@ using Kiddo.Core;
 namespace Kiddo.UI
 {
     /// <summary>
-    /// Íconos de la bandeja hechos a partir de la estrella de kiddo (kiddo.ico):
-    /// - desconectado: estrella atenuada
-    /// - conectado: estrella con un puntito azul
-    /// - esperando permiso en el teléfono: estrella con un puntito amarillo
+    /// Íconos de la bandeja: un celular de líneas (dibujado al vuelo) cuyo color indica el estado:
+    /// gris = desconectado, azul = conectado, amarillo = esperando "Permitir" en el teléfono.
+    /// (El ícono del programa sigue siendo la estrella, kiddo.ico.)
     /// </summary>
     internal sealed class TrayIcons : IDisposable
     {
@@ -24,12 +23,9 @@ namespace Kiddo.UI
         public TrayIcons()
         {
             var size = SystemInformation.SmallIconSize;
-            using (var star = LoadStar(size))
-            {
-                Disconnected = Make(star, size, 0.45f, Color.Empty, 0);
-                Connected = Make(star, size, 1f, Theme.Accent, 1);
-                Waiting = Make(star, size, 1f, Theme.StatusWaiting, 2);
-            }
+            Disconnected = Make(size, Theme.StatusOff, 0);
+            Connected = Make(size, Theme.Accent, 1);
+            Waiting = Make(size, Theme.StatusWaiting, 2);
         }
 
         /// <summary>La estrella de kiddo al tamaño pedido (usa el tamaño más cercano dentro del .ico).</summary>
@@ -53,39 +49,14 @@ namespace Kiddo.UI
             }
         }
 
-        private Icon Make(Bitmap star, Size size, float opacity, Color dot, int slot)
+        private Icon Make(Size size, Color color, int slot)
         {
             using (var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.Clear(Color.Transparent);
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-
-                    if (opacity >= 1f)
-                    {
-                        g.DrawImage(star, 0, 0, size.Width, size.Height);
-                    }
-                    else
-                    {
-                        var matrix = new ColorMatrix { Matrix33 = opacity };
-                        using (var attrs = new ImageAttributes())
-                        {
-                            attrs.SetColorMatrix(matrix);
-                            g.DrawImage(star, new Rectangle(Point.Empty, size), 0, 0, star.Width, star.Height, GraphicsUnit.Pixel, attrs);
-                        }
-                    }
-
-                    if (!dot.IsEmpty)
-                    {
-                        // Puntito en la esquina inferior derecha, con borde oscuro para que se vea sobre cualquier fondo.
-                        float d = Math.Max(5f, size.Width * 0.36f);
-                        var r = new RectangleF(size.Width - d - 0.5f, size.Height - d - 0.5f, d, d);
-                        using (var border = new SolidBrush(Theme.Background))
-                            g.FillEllipse(border, RectangleF.Inflate(r, 1f, 1f));
-                        using (var fill = new SolidBrush(dot))
-                            g.FillEllipse(fill, r);
-                    }
+                    DrawPhone(g, new RectangleF(0, 0, size.Width, size.Height), color);
                 }
                 var handle = bmp.GetHicon();
                 _handles[slot] = handle;
@@ -93,30 +64,45 @@ namespace Kiddo.UI
             }
         }
 
-        /// <summary>Dibuja un teléfono pequeño (se usa en la tarjeta del panel).</summary>
-        public static void DrawPhone(Graphics g, RectangleF area, Color color, bool filled, Color screenColor)
+        /// <summary>
+        /// Celular de líneas: contorno redondeado, cámara y bocina arriba, barra abajo.
+        /// Se ve bien desde 16 px (ícono de la bandeja) hasta tamaños grandes.
+        /// </summary>
+        public static void DrawPhone(Graphics g, RectangleF area, Color color)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float h = area.Height * 0.92f;
-            float w = h * 0.58f;
+            float h = area.Height * 0.94f;
+            float w = h * 0.56f;
             float x = area.X + (area.Width - w) / 2f;
             float y = area.Y + (area.Height - h) / 2f;
-            float stroke = Math.Max(1.2f, area.Height / 11f);
+            float stroke = Math.Max(1.3f, w * 0.1f);
             var body = new RectangleF(x + stroke / 2, y + stroke / 2, w - stroke, h - stroke);
 
-            using (var path = Theme.RoundedRect(body, w * 0.22f))
+            using (var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (var brush = new SolidBrush(color))
             {
-                if (filled)
+                using (var path = Theme.RoundedRect(body, w * 0.24f))
+                    g.DrawPath(pen, path);
+
+                float detail = Math.Max(1f, stroke * 0.75f);
+                using (var thin = new Pen(color, detail) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 {
-                    using (var b = new SolidBrush(color)) g.FillPath(b, path);
-                    var screen = RectangleF.Inflate(body, -stroke * 1.1f, -stroke * 1.6f);
-                    using (var sp = Theme.RoundedRect(screen, w * 0.08f))
-                    using (var sb = new SolidBrush(screenColor))
-                        g.FillPath(sb, sp);
-                }
-                else
-                {
-                    using (var p = new Pen(color, stroke)) g.DrawPath(p, path);
+                    // Barra de abajo
+                    float by = y + h * 0.86f;
+                    g.DrawLine(thin, x + w * 0.36f, by, x + w * 0.64f, by);
+
+                    // Bocina y cámara arriba (solo si hay espacio para que no se vea como una mancha)
+                    float ty = y + h * 0.13f;
+                    if (h >= 18f)
+                    {
+                        g.DrawLine(thin, x + w * 0.48f, ty, x + w * 0.62f, ty);
+                        float cam = detail * 1.1f;
+                        g.FillEllipse(brush, x + w * 0.38f - cam / 2, ty - cam / 2, cam, cam);
+                    }
+                    else
+                    {
+                        g.DrawLine(thin, x + w * 0.42f, ty, x + w * 0.58f, ty);
+                    }
                 }
             }
         }
