@@ -20,6 +20,8 @@ namespace Kiddo
         private readonly ScreenMirror _mirror;
         private readonly ToolStripMenuItem _menuScreen;
         private bool _exiting;
+        private System.Windows.Forms.Timer _pinTimer;
+        private int _pinAttempts;
 
         public KiddoApp()
         {
@@ -56,6 +58,7 @@ namespace Kiddo
             _panel.EnableWifiClicked += () => _phone.EnableWifi();
             _panel.ConnectIpClicked += ip => _phone.ConnectToIp(ip);
             _panel.ExitClicked += Exit;
+            _panel.PinClicked += PinNow;
 
             _phone.Changed += OnPhoneChanged;
             _mirror.RunningChanged += () => OnPhoneChanged(_phone.Current);
@@ -66,12 +69,62 @@ namespace Kiddo
 
             // Al abrir kiddo se muestra el panel una vez, para que sepas dónde vive.
             _panel.ShowPanel();
+
+            // La primera vez, sacar el ícono de los "íconos ocultos" y dejarlo junto al reloj.
+            if (!_settings.TrayPinned)
+            {
+                _pinTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+                _pinTimer.Tick += (s, e) => AutoPinTick();
+                _pinTimer.Start();
+            }
         }
 
         /// <summary>Lo llama Program cuando alguien abre kiddo otra vez estando ya abierto.</summary>
         public void BringToFront()
         {
             _panel.ShowPanel();
+        }
+
+        private void AutoPinTick()
+        {
+            _pinAttempts++;
+            var result = TrayPin.TryPin();
+            if (result == TrayPin.Result.Pinned)
+            {
+                _settings.TrayPinned = true;
+                _settings.Save();
+                RefreshTrayIcon();
+            }
+            // Windows tarda unos segundos en registrar el ícono nuevo: se intenta hasta ~30 s.
+            if (result != TrayPin.Result.NotFoundYet || _pinAttempts >= 15)
+            {
+                _pinTimer.Stop();
+                _pinTimer.Dispose();
+                _pinTimer = null;
+            }
+        }
+
+        private void PinNow()
+        {
+            if (TrayPin.TryPin() == TrayPin.Result.Pinned)
+            {
+                _settings.TrayPinned = true;
+                _settings.Save();
+                RefreshTrayIcon();
+                _phone.ShowMessage("Listo. El ícono de kiddo queda junto al reloj.", false);
+            }
+            else
+            {
+                TrayPin.OpenTaskbarSettings();
+                _phone.ShowMessage("En la ventana que se abrió, busca “Otros íconos de la bandeja del sistema” y activa kiddo.", false);
+            }
+        }
+
+        /// <summary>Quita y vuelve a poner el ícono para que Windows aplique el cambio al momento.</summary>
+        private void RefreshTrayIcon()
+        {
+            _tray.Visible = false;
+            _tray.Visible = true;
         }
 
         private void OnPhoneChanged(PhoneSnapshot snap)
@@ -126,6 +179,7 @@ namespace Kiddo
             _exiting = true;
             _tray.Visible = false;
             _panel.Hide();
+            if (_pinTimer != null) _pinTimer.Dispose();
 
             _mirror.Dispose();
             _phone.Dispose();

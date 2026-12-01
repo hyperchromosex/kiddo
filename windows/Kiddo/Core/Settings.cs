@@ -28,6 +28,9 @@ namespace Kiddo.Core
         /// <summary>Apagar la pantalla del teléfono mientras se ve en el PC.</summary>
         public bool TurnScreenOff { get; set; }
 
+        /// <summary>Ya se sacó el ícono de los "íconos ocultos" una vez (no se repite si el usuario lo vuelve a esconder).</summary>
+        public bool TrayPinned { get; set; }
+
         public static Settings Load()
         {
             var s = new Settings();
@@ -52,6 +55,7 @@ namespace Kiddo.Core
                 if (map.TryGetValue("WifiBitRateMbps", out v) && int.TryParse(v, out n) && n > 0) s.WifiBitRateMbps = n;
                 if (map.TryGetValue("UsbBitRateMbps", out v) && int.TryParse(v, out n) && n > 0) s.UsbBitRateMbps = n;
                 if (map.TryGetValue("TurnScreenOff", out v)) s.TurnScreenOff = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
+                if (map.TryGetValue("TrayPinned", out v)) s.TrayPinned = v == "1";
             }
             catch (Exception ex)
             {
@@ -73,6 +77,7 @@ namespace Kiddo.Core
                 sb.AppendLine("WifiBitRateMbps=" + WifiBitRateMbps);
                 sb.AppendLine("UsbBitRateMbps=" + UsbBitRateMbps);
                 sb.AppendLine("TurnScreenOff=" + (TurnScreenOff ? "1" : "0"));
+                sb.AppendLine("TrayPinned=" + (TrayPinned ? "1" : "0"));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }
             catch (Exception ex)

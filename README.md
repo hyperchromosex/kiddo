@@ -8,9 +8,10 @@ Conecta un teléfono Android con un PC Windows por Wi‑Fi: ver y controlar la p
 
 ## Cómo usar kiddo (v0.1)
 
-1. Descarga `kiddo-v0.1.0-windows.zip` desde **Releases**, descomprímelo y abre `kiddo.exe`.
+1. Descarga el `.zip` más reciente desde **Releases** (`kiddo-vX.Y.Z-windows.zip`), descomprímelo y abre `kiddo.exe`.
    Windows puede mostrar "Windows protegió tu PC": toca **Más información → Ejecutar de todas formas** (pasa porque la app aún no está firmada).
-2. Aparece un teléfono pequeño junto al reloj: ese es kiddo. Haz clic en él para abrir el panel.
+2. Aparece una estrella junto al reloj: ese es kiddo (con un puntito azul cuando el teléfono está conectado). Haz clic en ella para abrir el panel.
+   Guarda la carpeta de kiddo en un lugar fijo (por ejemplo `C:\kiddo`): Windows recuerda el ícono por la ubicación del programa.
 3. **Solo la primera vez**, prepara el teléfono:
    - Ajustes › Acerca del teléfono: toca 7 veces "Número de compilación".
    - Ajustes › Sistema › Opciones de desarrollador: activa "Depuración USB".
@@ -25,7 +26,8 @@ Si reinicias el teléfono, conecta el cable una vez y toca **Activar Wi‑Fi** o
 - Abrir la carpeta en VS Code. Tareas listas en **Terminal → Run Task…**: "kiddo: compilar", "kiddo: abrir", "kiddo: armar .zip".
 - Requisito para compilar: [.NET SDK 8](https://dotnet.microsoft.com/download). La app usa .NET Framework 4.8, que ya viene en Windows 10 y 11.
 - `windows/get-tools.ps1` descarga scrcpy (con adb) en `windows/tools` y verifica su huella SHA‑256.
-- GitHub compila solo en cada cambio a `main` (pestaña **Actions**). Al crear una etiqueta `vX.Y.Z` publica el .zip en **Releases**.
+- GitHub compila solo en cada cambio a `main` (pestaña **Actions**).
+- **Publicar una versión:** subir el número `<Version>` en `windows/Kiddo/Kiddo.csproj`. Al llegar a `main`, GitHub publica el .zip en **Releases** como `vX.Y.Z`.
 - Registro de errores: `%APPDATA%\kiddo\kiddo.log`. Configuración: `%APPDATA%\kiddo\settings.ini`.
 
 ## Cómo funciona (versión corta)

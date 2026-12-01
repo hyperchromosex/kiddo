@@ -15,13 +15,18 @@
     <RootNamespace>Kiddo</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>kiddo.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Product>kiddo</Product>
     <Description>kiddo: tu teléfono Android en tu PC</Description>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <Nullable>disable</Nullable>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- El ícono también va dentro del .exe para dibujarlo junto al reloj -->
+    <EmbeddedResource Include="kiddo.ico" LogicalName="kiddo.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Permite compilar sin instalar el "Developer Pack" de .NET Framework -->

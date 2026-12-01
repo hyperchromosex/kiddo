@@ -25,7 +25,9 @@ namespace Kiddo.UI
         private readonly KButton _ipGo = new KButton(KButtonKind.Secondary) { Text = "Conectar" };
         private readonly Label _help = new Label();
         private readonly KButton _helpLink = new KButton(KButtonKind.Link) { Text = "Ayuda", TextAlign = ContentAlignment.MiddleLeft };
+        private readonly KButton _pinLink = new KButton(KButtonKind.Link) { Text = "Fijar ícono" };
         private readonly KButton _exitLink = new KButton(KButtonKind.Link) { Text = "Salir", TextAlign = ContentAlignment.MiddleRight };
+        private readonly Bitmap _star;
 
         private PhoneSnapshot _snap = new PhoneSnapshot();
         private bool _screenOpen;
@@ -37,6 +39,7 @@ namespace Kiddo.UI
         public event Action EnableWifiClicked;
         public event Action<string> ConnectIpClicked;
         public event Action ExitClicked;
+        public event Action PinClicked;
 
         private const string HelpText =
             "La primera vez, prepara tu teléfono:\n" +
@@ -46,8 +49,8 @@ namespace Kiddo.UI
             "4. Aquí toca “Activar Wi‑Fi” y desconecta el cable.\n\n" +
             "Los nombres cambian un poco según la marca del teléfono. " +
             "Si reinicias el teléfono, repite el paso 3 y 4.\n\n" +
-            "Consejo: arrastra el ícono de kiddo desde la flechita ^ junto al reloj " +
-            "hasta la barra de tareas para tenerlo siempre a la vista.";
+            "Si el ícono de kiddo se esconde en la flechita ^ junto al reloj, " +
+            "toca “Fijar ícono” (abajo).";
 
         public PanelForm()
         {
@@ -62,6 +65,8 @@ namespace Kiddo.UI
             Font = Theme.Body();
             DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
+
+            _star = TrayIcons.LoadStar(new Size(Dpi.S(24), Dpi.S(24)));
 
             _title.Text = "kiddo";
             _title.Font = Theme.Title();
@@ -101,10 +106,11 @@ namespace Kiddo.UI
             _ipToggle.Click += (s, e) => { _showIp = !_showIp; Relayout(); if (_showIp) _ipBox.Focus(); };
             _helpLink.Click += (s, e) => { _showHelp = !_showHelp; Relayout(); };
             _exitLink.Click += (s, e) => { var h = ExitClicked; if (h != null) h(); };
+            _pinLink.Click += (s, e) => { var h = PinClicked; if (h != null) h(); };
 
             Controls.AddRange(new Control[]
             {
-                _title, _version, _card, _message, _screen, _wifi, _ipToggle, _ipBox, _ipGo, _help, _helpLink, _exitLink,
+                _title, _version, _card, _message, _screen, _wifi, _ipToggle, _ipBox, _ipGo, _help, _helpLink, _pinLink, _exitLink,
             });
 
             Relayout();
@@ -142,6 +148,9 @@ namespace Kiddo.UI
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            // Estrella de kiddo junto al título.
+            e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            e.Graphics.DrawImage(_star, Dpi.S(16), _title.Top + (_title.Height - _star.Height) / 2, _star.Width, _star.Height);
             // Línea fina sobre el pie del panel.
             int y = _helpLink.Top - Dpi.S(8);
             using (var pen = new Pen(Theme.Divider))
@@ -177,6 +186,12 @@ namespace Kiddo.UI
             Hide();
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _star != null) _star.Dispose();
+            base.Dispose(disposing);
+        }
+
         public void UpdateState(PhoneSnapshot snap, bool screenOpen)
         {
             _snap = snap;
@@ -200,7 +215,7 @@ namespace Kiddo.UI
             int inner = width - pad * 2;
             int y = pad;
 
-            _title.Location = new Point(pad - Dpi.S(2), y);
+            _title.Location = new Point(pad + Dpi.S(30), y);
             _version.Location = new Point(width - pad - _version.PreferredWidth, y + Dpi.S(8));
             y += Dpi.S(36);
 
@@ -263,8 +278,10 @@ namespace Kiddo.UI
 
             y += Dpi.S(12); // espacio antes de la línea del pie
             _helpLink.Text = _showHelp ? "Cerrar ayuda" : "Ayuda";
-            _helpLink.Bounds = new Rectangle(pad - Dpi.S(1), y, inner / 2, Dpi.S(24));
-            _exitLink.Bounds = new Rectangle(pad + inner / 2, y, inner / 2, Dpi.S(24));
+            int third = inner / 4;
+            _helpLink.Bounds = new Rectangle(pad - Dpi.S(1), y, third, Dpi.S(24));
+            _pinLink.Bounds = new Rectangle(pad + third, y, inner - third * 2, Dpi.S(24));
+            _exitLink.Bounds = new Rectangle(pad + inner - third, y, third, Dpi.S(24));
             y += _helpLink.Height + Dpi.S(10);
 
             ClientSize = new Size(width, y);
