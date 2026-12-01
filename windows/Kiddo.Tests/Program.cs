@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Kiddo.Core;
+using Kiddo.Core.Transfer;
+
+namespace Kiddo.Tests
+{
+    /// <summary>
+    /// Pruebas sin librerías extra: cada prueba lanza una excepción si falla.
+    /// Termina con código 0 si todo pasó.
+    /// </summary>
+    internal static class Program
+    {
+        private static int _failed;
+        private static int _passed;
+
+        // KIDDO_TEST_HTTP=1 prueba sin cifrado (para entornos sin el API de certificados de Windows).
+        private static readonly bool PlainHttp = Environment.GetEnvironmentVariable("KIDDO_TEST_HTTP") == "1";
+
+        private static int Main()
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+
+            Run("Nombres de archivo seguros", SafePaths);
+            Run("Argumentos con comillas", Quoting);
+            Run("Lista de teléfonos de adb", DeviceParsing);
+            Run("Recibir archivos por HTTPS (LocalSend)", ReceiveFlow);
+            Run("Recibir texto (LocalSend)", TextFlow);
+            Run("Rechazar teléfono desconocido", RejectFlow);
+            Run("Token falso no puede subir archivos", BadTokenFlow);
+
+            Console.WriteLine();
+            Console.WriteLine(_passed + " pasaron, " + _failed + " fallaron");
+            return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Run(string name, Action test)
+        {
+            try
+            {
+                test();
+                _passed++;
+                Console.WriteLine("OK    " + name);
+            }
+            catch (Exception ex)
+            {
+                _failed++;
+                Console.WriteLine("FALLA " + name + ": " + ex);
+            }
+        }
+
+        private static void Assert(bool condition, string message)
+        {
+            if (!condition) throw new Exception(message);
+        }
+
+        // ------------------------------------------------------------------ pruebas
+
+        private static void SafePaths()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "kiddo-safe");
+            Func<string, string> rel = name => LocalSendServer.SafeTargetPath(root, name).Substring(root.Length + 1);
+
+            Assert(rel("foto.jpg") == "foto.jpg", "nombre normal");
+            Assert(rel("../../Windows/evil.exe") == Path.Combine("Windows", "evil.exe"), "no debe salir de la carpeta: " + rel("../../Windows/evil.exe"));
+            Assert(rel("..\\..\\x.txt") == "x.txt", "barras invertidas");
+            Assert(rel("CON.txt") == "_CON.txt", "nombre reservado de Windows");
+            Assert(rel("a:b*c?.txt") == "a_b_c_.txt", "caracteres inválidos: " + rel("a:b*c?.txt"));
+            Assert(rel("") == "archivo", "nombre vacío");
+            Assert(rel("carpeta/sub/f.png") == Path.Combine("carpeta", "sub", "f.png"), "subcarpetas");
+        }
+
+        private static void Quoting()
+        {
+            var s = ProcessRunner.JoinArgs(new[] { "push", "C:\\Mis fotos\\a.jpg", "/sdcard/Download/kiddo/" });
+            Assert(s == "push \"C:\\Mis fotos\\a.jpg\" /sdcard/Download/kiddo/", s);
+            Assert(PhoneSender.ShellQuote("it's") == "'it'\\''s'", PhoneSender.ShellQuote("it's"));
+        }
+
+        private static void DeviceParsing()
+        {
+            var list = Adb.ParseDevices("192.168.1.5:5555\tdevice\nZY22\tunauthorized\n");
+            Assert(list.Count == 2, "dos teléfonos");
+            Assert(list[0].IsWifi && list[0].IsReady, "Wi‑Fi listo");
+            Assert(!list[1].IsWifi && !list[1].IsReady, "cable sin permiso");
+        }
+
+        private static LocalSendServer StartServer(string folder, bool approve, Action<IList<string>> onFiles = null, Action<string> onText = null)
+        {
+            var cert = PlainHttp ? null : TlsIdentity.LoadOrCreate();
+            var server = new LocalSendServer(cert, () => new Dictionary<string, object> { { "alias", "kiddo-test" } })
+            {
+                ApproveSender = (s, n) => approve,
+                ReceiveFolder = () => folder,
+            };
+            if (onFiles != null) server.Received += (s, f) => onFiles(f);
+            if (onText != null) server.TextReceived += (s, t) => onText(t);
+            server.Start(0); // puerto libre cualquiera
+            return server;
+        }
+
+        private static void ReceiveFlow()
+        {
+            var folder = NewTempFolder();
+            IList<string> received = null;
+            using (var server = StartServer(folder, true, f => received = f))
+            {
+                var info = Json.Read(Call(server.Port, "GET", "info", null, null).Body);
+                Assert(Json.Str(info, "alias") == "kiddo-test", "info");
+
+                var content = Encoding.UTF8.GetBytes("hola desde el teléfono " + Guid.NewGuid());
+                string sha;
+                using (var h = SHA256.Create()) sha = BitConverter.ToString(h.ComputeHash(content)).Replace("-", "").ToLowerInvariant();
+
+                var prepare = Json.Write(new Dictionary<string, object>
+                {
+                    { "info", new Dictionary<string, object> { { "alias", "Moto" }, { "fingerprint", "abc" } } },
+                    { "files", new Dictionary<string, object>
+                        {
+                            { "f1", new Dictionary<string, object> { { "id", "f1" }, { "fileName", "nota.txt" }, { "size", content.Length }, { "fileType", "application/octet-stream" }, { "sha256", sha } } },
+                            { "f2", new Dictionary<string, object> { { "id", "f2" }, { "fileName", "../escape.bin" }, { "size", 3 }, { "fileType", "application/octet-stream" } } },
+                        }
+                    },
+                });
+                var r = Call(server.Port, "POST", "prepare-upload", null, Encoding.UTF8.GetBytes(prepare));
+                Assert(r.Status == 200, "prepare-upload debe aceptar: " + r.Status);
+                var body = Json.Read(r.Body);
+                var session = Json.Str(body, "sessionId");
+                var tokens = Json.Obj(body, "files");
+
+                var up1 = Call(server.Port, "POST", "upload", "sessionId=" + session + "&fileId=f1&token=" + Json.Str(tokens, "f1"), content);
+                Assert(up1.Status == 200, "upload f1: " + up1.Status);
+                Assert(received == null, "aún falta un archivo");
+                var up2 = Call(server.Port, "POST", "upload", "sessionId=" + session + "&fileId=f2&token=" + Json.Str(tokens, "f2"), new byte[] { 1, 2, 3 });
+                Assert(up2.Status == 200, "upload f2: " + up2.Status);
+
+                // El aviso de "llegaron" se dispara justo después de responderle al teléfono.
+                for (int i = 0; i < 40 && received == null; i++) System.Threading.Thread.Sleep(50);
+                Assert(received != null && received.Count == 2, "se esperaban 2 archivos recibidos");
+                var saved = File.ReadAllBytes(Path.Combine(folder, "nota.txt"));
+                Assert(Convert.ToBase64String(saved) == Convert.ToBase64String(content), "contenido distinto");
+                Assert(File.Exists(Path.Combine(folder, "escape.bin")), "el nombre con ../ debe quedar dentro de la carpeta");
+            }
+        }
+
+        private static void TextFlow()
+        {
+            string text = null;
+            using (var server = StartServer(NewTempFolder(), true, null, t => text = t))
+            {
+                var prepare = Json.Write(new Dictionary<string, object>
+                {
+                    { "info", new Dictionary<string, object> { { "alias", "Moto" } } },
+                    { "files", new Dictionary<string, object>
+                        {
+                            { "t1", new Dictionary<string, object> { { "id", "t1" }, { "fileName", "t.txt" }, { "size", 4 }, { "fileType", "text/plain" }, { "preview", "hola" } } },
+                        }
+                    },
+                });
+                var r = Call(server.Port, "POST", "prepare-upload", null, Encoding.UTF8.GetBytes(prepare));
+                Assert(r.Status == 204, "texto debe responder 204: " + r.Status);
+                Assert(text == "hola", "texto recibido");
+            }
+        }
+
+        private static void RejectFlow()
+        {
+            using (var server = StartServer(NewTempFolder(), false))
+            {
+                var prepare = "{\"info\":{\"alias\":\"Desconocido\"},\"files\":{\"a\":{\"id\":\"a\",\"fileName\":\"a.bin\",\"size\":1,\"fileType\":\"x\"}}}";
+                var r = Call(server.Port, "POST", "prepare-upload", null, Encoding.UTF8.GetBytes(prepare));
+                Assert(r.Status == 403, "debe rechazar: " + r.Status);
+            }
+        }
+
+        private static void BadTokenFlow()
+        {
+            using (var server = StartServer(NewTempFolder(), true))
+            {
+                var prepare = "{\"info\":{\"alias\":\"Moto\"},\"files\":{\"a\":{\"id\":\"a\",\"fileName\":\"a.bin\",\"size\":1,\"fileType\":\"x\"}}}";
+                var body = Json.Read(Call(server.Port, "POST", "prepare-upload", null, Encoding.UTF8.GetBytes(prepare)).Body);
+                var session = Json.Str(body, "sessionId");
+                var r = Call(server.Port, "POST", "upload", "sessionId=" + session + "&fileId=a&token=falso", new byte[] { 9 });
+                Assert(r.Status == 403, "token falso debe dar 403: " + r.Status);
+            }
+        }
+
+        // ------------------------------------------------------------------ ayudas
+
+        private sealed class Response
+        {
+            public int Status;
+            public string Body = "";
+        }
+
+        private static Response Call(int port, string method, string action, string query, byte[] body)
+        {
+            var url = (PlainHttp ? "http" : "https") + "://127.0.0.1:" + port + "/api/localsend/v2/" + action + (query != null ? "?" + query : "");
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = method;
+            req.Timeout = 15000;
+            req.ServerCertificateValidationCallback = (s, c, ch, e) => true; // certificado propio de kiddo
+            if (body != null)
+            {
+                req.ContentType = "application/json";
+                req.ContentLength = body.Length;
+                using (var rs = req.GetRequestStream()) rs.Write(body, 0, body.Length);
+            }
+            try
+            {
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    return new Response { Status = (int)resp.StatusCode, Body = reader.ReadToEnd() };
+            }
+            catch (WebException ex) when (ex.Response is HttpWebResponse)
+            {
+                using (var resp = (HttpWebResponse)ex.Response)
+                    return new Response { Status = (int)resp.StatusCode };
+            }
+        }
+
+        private static string NewTempFolder()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "kiddo-test-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+}

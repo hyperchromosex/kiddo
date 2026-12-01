@@ -31,6 +31,18 @@ namespace Kiddo.Core
         /// <summary>Ya se sacó el ícono de los "íconos ocultos" una vez (no se repite si el usuario lo vuelve a esconder).</summary>
         public bool TrayPinned { get; set; }
 
+        /// <summary>Carpeta donde se guardan los archivos que llegan del teléfono.</summary>
+        public string ReceiveFolder { get; set; } = DefaultReceiveFolder;
+
+        public static string DefaultReceiveFolder =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "kiddo");
+
+        /// <summary>Teléfonos aprobados para enviar archivos sin preguntar (huellas).</summary>
+        private readonly HashSet<string> _trusted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public bool IsTrusted(string key) { lock (_trusted) return _trusted.Contains(key); }
+        public void Trust(string key) { lock (_trusted) _trusted.Add(key); }
+
         public static Settings Load()
         {
             var s = new Settings();
@@ -56,6 +68,9 @@ namespace Kiddo.Core
                 if (map.TryGetValue("UsbBitRateMbps", out v) && int.TryParse(v, out n) && n > 0) s.UsbBitRateMbps = n;
                 if (map.TryGetValue("TurnScreenOff", out v)) s.TurnScreenOff = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase);
                 if (map.TryGetValue("TrayPinned", out v)) s.TrayPinned = v == "1";
+                if (map.TryGetValue("ReceiveFolder", out v) && v.Length > 0) s.ReceiveFolder = v;
+                if (map.TryGetValue("TrustedSenders", out v))
+                    foreach (var k in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) s._trusted.Add(k.Trim());
             }
             catch (Exception ex)
             {
@@ -64,7 +79,14 @@ namespace Kiddo.Core
             return s;
         }
 
+        private readonly object _saveLock = new object();
+
         public void Save()
+        {
+            lock (_saveLock) SaveCore();
+        }
+
+        private void SaveCore()
         {
             try
             {
@@ -78,6 +100,8 @@ namespace Kiddo.Core
                 sb.AppendLine("UsbBitRateMbps=" + UsbBitRateMbps);
                 sb.AppendLine("TurnScreenOff=" + (TurnScreenOff ? "1" : "0"));
                 sb.AppendLine("TrayPinned=" + (TrayPinned ? "1" : "0"));
+                sb.AppendLine("ReceiveFolder=" + ReceiveFolder);
+                lock (_trusted) sb.AppendLine("TrustedSenders=" + string.Join(";", _trusted));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }
             catch (Exception ex)

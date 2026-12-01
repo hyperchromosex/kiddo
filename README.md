@@ -4,9 +4,9 @@ Conecta un teléfono Android con un PC Windows por Wi‑Fi: ver y controlar la p
 
 ## Estado
 
-**v0.1 · Lanzador**: ver y controlar la pantalla del teléfono desde el PC, por cable o por Wi‑Fi.
+**v0.2 · Archivos**: ver y controlar la pantalla del teléfono, y pasar archivos en ambos sentidos.
 
-## Cómo usar kiddo (v0.1)
+## Cómo usar kiddo
 
 1. Descarga el `.zip` más reciente desde **Releases** (`kiddo-vX.Y.Z-windows.zip`), descomprímelo y abre `kiddo.exe`.
    Windows puede mostrar "Windows protegió tu PC": toca **Más información → Ejecutar de todas formas** (pasa porque la app aún no está firmada).
@@ -18,6 +18,14 @@ Conecta un teléfono Android con un PC Windows por Wi‑Fi: ver y controlar la p
    - Conecta el cable y toca "Permitir" en el teléfono.
 4. En el panel toca **Activar Wi‑Fi** y desconecta el cable.
 5. Toca **Ver pantalla**. Puedes usar el mouse y el teclado sobre la ventana del teléfono.
+
+### Pasar archivos
+
+- **Del PC al teléfono:** clic derecho sobre uno o varios archivos (o una carpeta) › **Enviar a mi teléfono**.
+  En Windows 11 está dentro de **Mostrar más opciones** (o Shift + clic derecho). Llegan a la carpeta `Download/kiddo` del teléfono y las fotos y videos aparecen en la galería.
+- **Del teléfono al PC:** instala la app gratuita **LocalSend** en el teléfono (Play Store o F‑Droid). Desde cualquier app toca **Compartir › LocalSend** y elige **kiddo · (nombre de tu PC)**.
+  La primera vez kiddo te pregunta si aceptas ese teléfono; después los archivos llegan solos a la carpeta que elijas en el panel (por defecto `Descargas\kiddo`). Si mandas un texto, queda copiado en el portapapeles.
+- La primera vez Windows puede preguntar si kiddo puede usar la red: marca **Redes privadas** y toca **Permitir**.
 
 Si reinicias el teléfono, conecta el cable una vez y toca **Activar Wi‑Fi** otra vez (con Android 11 o superior esto dejará de ser necesario en una versión futura).
 
@@ -58,8 +66,8 @@ kiddo/
 
 ## Plan por versiones
 
-1. **v0.1 · Lanzador** – pantalla del teléfono en el PC (solo Windows).
-2. **v0.2 · Archivos** – pasar archivos en ambos sentidos.
+1. **v0.1 · Lanzador** – pantalla del teléfono en el PC (solo Windows). ✅
+2. **v0.2 · Archivos** – pasar archivos en ambos sentidos. ✅
 3. **v0.3 · App Android (MVP)** – emparejar con QR, conexión automática, copiar y pegar.
 4. **v0.4 · Pulido** – ventana integrada, instalador.
 5. **v0.5 · Extras** – notificaciones, multimedia, fotos.

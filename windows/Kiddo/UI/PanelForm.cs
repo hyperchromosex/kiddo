@@ -23,6 +23,12 @@ namespace Kiddo.UI
         private readonly KButton _ipToggle = new KButton(KButtonKind.Link) { Text = "Conectar por IP", TextAlign = ContentAlignment.MiddleLeft };
         private readonly TextBox _ipBox = new TextBox();
         private readonly KButton _ipGo = new KButton(KButtonKind.Secondary) { Text = "Conectar" };
+        private readonly Label _approval = new Label();
+        private readonly KButton _approve = new KButton(KButtonKind.Primary) { Text = "Aceptar" };
+        private readonly KButton _reject = new KButton(KButtonKind.Secondary) { Text = "Rechazar" };
+        private readonly Label _filesLabel = new Label();
+        private readonly KButton _openFolder = new KButton(KButtonKind.Link) { Text = "Abrir carpeta", TextAlign = ContentAlignment.MiddleLeft };
+        private readonly KButton _changeFolder = new KButton(KButtonKind.Link) { Text = "Cambiar carpeta", TextAlign = ContentAlignment.MiddleRight };
         private readonly Label _help = new Label();
         private readonly KButton _helpLink = new KButton(KButtonKind.Link) { Text = "Ayuda", TextAlign = ContentAlignment.MiddleLeft };
         private readonly KButton _pinLink = new KButton(KButtonKind.Link) { Text = "Fijar ícono" };
@@ -34,12 +40,17 @@ namespace Kiddo.UI
         private bool _showIp;
         private bool _showHelp;
         private DateTime _hiddenAt = DateTime.MinValue;
+        private string _receiveFolder = "";
+        private string _approvalText;
+        private Action<bool> _approvalAnswer;
 
         public event Action ScreenClicked;
         public event Action EnableWifiClicked;
         public event Action<string> ConnectIpClicked;
         public event Action ExitClicked;
         public event Action PinClicked;
+        public event Action OpenFolderClicked;
+        public event Action ChangeFolderClicked;
 
         private const string HelpText =
             "La primera vez, prepara tu teléfono:\n" +
@@ -49,6 +60,11 @@ namespace Kiddo.UI
             "4. Aquí toca “Activar Wi‑Fi” y desconecta el cable.\n\n" +
             "Los nombres cambian un poco según la marca del teléfono. " +
             "Si reinicias el teléfono, repite el paso 3 y 4.\n\n" +
+            "Archivos:\n" +
+            "• Al teléfono: clic derecho sobre un archivo › “Enviar a mi teléfono” " +
+            "(en Windows 11 está en “Mostrar más opciones”). Llegan a Download/kiddo.\n" +
+            "• Al PC: instala la app LocalSend en el teléfono, toca Compartir › LocalSend " +
+            "y elige este PC. Llegan a la carpeta de abajo.\n\n" +
             "Si el ícono de kiddo se esconde en la flechita ^ junto al reloj, " +
             "toca “Fijar ícono” (abajo).";
 
@@ -83,6 +99,19 @@ namespace Kiddo.UI
             _message.ForeColor = Theme.TextSecondary;
             _message.AutoSize = true;
 
+            _approval.Font = Theme.Body();
+            _approval.ForeColor = Theme.Text;
+            _approval.AutoSize = true;
+            _approve.Click += (s, e) => AnswerApproval(true);
+            _reject.Click += (s, e) => AnswerApproval(false);
+
+            _filesLabel.Font = Theme.Small();
+            _filesLabel.ForeColor = Theme.TextSecondary;
+            _filesLabel.AutoSize = false;
+            _filesLabel.AutoEllipsis = true;
+            _openFolder.Click += (s, e) => { var h = OpenFolderClicked; if (h != null) h(); };
+            _changeFolder.Click += (s, e) => { var h = ChangeFolderClicked; if (h != null) h(); };
+
             _help.Text = HelpText;
             _help.Font = Theme.Small();
             _help.ForeColor = Theme.TextSecondary;
@@ -110,7 +139,8 @@ namespace Kiddo.UI
 
             Controls.AddRange(new Control[]
             {
-                _title, _version, _card, _message, _screen, _wifi, _ipToggle, _ipBox, _ipGo, _help, _helpLink, _pinLink, _exitLink,
+                _title, _version, _card, _approval, _approve, _reject, _message, _screen, _wifi, _ipToggle, _ipBox, _ipGo,
+                _filesLabel, _openFolder, _changeFolder, _help, _helpLink, _pinLink, _exitLink,
             });
 
             Relayout();
@@ -201,6 +231,50 @@ namespace Kiddo.UI
             if (Visible) PlaceNearClock();
         }
 
+        /// <summary>Muestra la carpeta donde se guardan los archivos recibidos.</summary>
+        public void SetReceiveFolder(string folder)
+        {
+            _receiveFolder = folder ?? "";
+            Relayout();
+        }
+
+        /// <summary>Pregunta en el panel si se aceptan archivos de un teléfono nuevo.</summary>
+        public void AskApproval(string text, Action<bool> answer)
+        {
+            if (_approvalAnswer != null) _approvalAnswer(false);
+            _approvalText = text;
+            _approvalAnswer = answer;
+            ShowPanel();
+        }
+
+        /// <summary>Se acabó el tiempo para responder (el teléfono dejó de esperar).</summary>
+        public void CancelApproval()
+        {
+            _approvalAnswer = null;
+            _approvalText = null;
+            Relayout();
+        }
+
+        private void AnswerApproval(bool ok)
+        {
+            var answer = _approvalAnswer;
+            _approvalAnswer = null;
+            _approvalText = null;
+            Relayout();
+            if (answer != null) answer(ok);
+        }
+
+        private static string FriendlyFolder(string folder)
+        {
+            var downloads = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            if (folder.StartsWith(downloads, StringComparison.OrdinalIgnoreCase))
+                return "Descargas" + folder.Substring(downloads.Length);
+            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (folder.StartsWith(desktop, StringComparison.OrdinalIgnoreCase))
+                return "Escritorio" + folder.Substring(desktop.Length);
+            return folder;
+        }
+
         private void FireConnectIp()
         {
             var h = ConnectIpClicked;
@@ -222,6 +296,20 @@ namespace Kiddo.UI
             _card.Snapshot = _snap;
             _card.Bounds = new Rectangle(pad, y, inner, Dpi.S(64));
             y += _card.Height + Dpi.S(12);
+
+            bool asking = _approvalText != null;
+            _approval.Visible = _approve.Visible = _reject.Visible = asking;
+            if (asking)
+            {
+                _approval.Text = _approvalText;
+                _approval.MaximumSize = new Size(inner, 0);
+                _approval.Location = new Point(pad - Dpi.S(3), y);
+                y += _approval.GetPreferredSize(new Size(inner, 0)).Height + Dpi.S(8);
+                int half = (inner - Dpi.S(8)) / 2;
+                _approve.Bounds = new Rectangle(pad, y, half, Dpi.S(32));
+                _reject.Bounds = new Rectangle(pad + half + Dpi.S(8), y, inner - half - Dpi.S(8), Dpi.S(32));
+                y += Dpi.S(32) + Dpi.S(16);
+            }
 
             _message.Text = _snap.Message ?? "";
             _message.ForeColor = _snap.MessageIsError ? Theme.TextError : Theme.TextSecondary;
@@ -267,6 +355,13 @@ namespace Kiddo.UI
                 _ipGo.Enabled = !busy;
                 y += h + Dpi.S(8);
             }
+
+            _filesLabel.Text = "Archivos recibidos en: " + FriendlyFolder(_receiveFolder);
+            _filesLabel.Bounds = new Rectangle(pad - Dpi.S(3), y + Dpi.S(4), inner + Dpi.S(3), Dpi.S(18));
+            y += Dpi.S(22);
+            _openFolder.Bounds = new Rectangle(pad - Dpi.S(1), y, inner / 2, Dpi.S(22));
+            _changeFolder.Bounds = new Rectangle(pad + inner / 2, y, inner / 2, Dpi.S(22));
+            y += Dpi.S(26);
 
             _help.Visible = _showHelp;
             if (_showHelp)

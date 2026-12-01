@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 using Kiddo.Core;
@@ -8,22 +10,22 @@ namespace Kiddo
     internal static class Program
     {
         private const string MutexName = "Local\\kiddo-single-instance";
-        private const string ShowEventName = "Local\\kiddo-show-panel";
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            var toSend = ParseSendArgs(args);
+
             bool createdNew;
             using (var mutex = new Mutex(true, MutexName, out createdNew))
             {
                 if (!createdNew)
                 {
-                    // kiddo ya está abierto: le pedimos que muestre su panel y salimos.
-                    try
-                    {
-                        using (var show = EventWaitHandle.OpenExisting(ShowEventName)) show.Set();
-                    }
-                    catch { }
+                    // kiddo ya está abierto: le pasamos el pedido y salimos.
+                    var lines = new List<string>();
+                    foreach (var f in toSend) lines.Add("send\t" + f);
+                    if (lines.Count == 0) lines.Add("show");
+                    InstanceChannel.Send(lines.ToArray());
                     return;
                 }
 
@@ -35,28 +37,29 @@ namespace Kiddo
 
                 Log.Info("kiddo iniciado");
 
-                using (var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
+                var app = new KiddoApp(toSend);
+                using (var channel = new InstanceChannel((cmd, arg) => app.HandleCommand(cmd, arg)))
                 {
-                    var app = new KiddoApp();
-                    var ui = SynchronizationContext.Current;
-
-                    var listener = new Thread(() =>
-                    {
-                        while (true)
-                        {
-                            try { showEvent.WaitOne(); }
-                            catch { return; }
-                            if (ui != null) ui.Post(_ => app.BringToFront(), null);
-                        }
-                    }) { IsBackground = true, Name = "kiddo-show-listener" };
-                    listener.Start();
-
+                    channel.Start();
                     Application.Run(app);
                 }
 
                 Log.Info("kiddo cerrado");
                 GC.KeepAlive(mutex);
             }
+        }
+
+        /// <summary>"kiddo.exe --send archivo1 archivo2…" (lo usa el clic derecho del Explorador).</summary>
+        private static List<string> ParseSendArgs(string[] args)
+        {
+            var files = new List<string>();
+            bool sending = false;
+            foreach (var a in args)
+            {
+                if (a == "--send") { sending = true; continue; }
+                if (sending && (File.Exists(a) || Directory.Exists(a))) files.Add(Path.GetFullPath(a));
+            }
+            return files;
         }
     }
 }

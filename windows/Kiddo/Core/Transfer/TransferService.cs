@@ -1,0 +1,124 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
+
+namespace Kiddo.Core.Transfer
+{
+    /// <summary>
+    /// Todo lo de recibir archivos del teléfono: certificado, servidor, anuncio en la red
+    /// y la lista de teléfonos de confianza (los que ya aprobaste una vez).
+    /// </summary>
+    internal sealed class TransferService : IDisposable
+    {
+        private readonly Settings _settings;
+        private X509Certificate2 _cert;
+        private string _fingerprint = "";
+        private LocalSendServer _server;
+        private LocalSendDiscovery _discovery;
+
+        /// <summary>Pregunta al usuario si acepta a un teléfono nuevo. Bloquea hasta que responde.</summary>
+        public Func<SenderInfo, int, bool> AskApproval = (s, n) => false;
+
+        public event Action<SenderInfo, IList<string>> Received;
+        public event Action<SenderInfo, string> TextReceived;
+
+        /// <summary>Mensaje de error si no se pudo activar la recepción (o null si todo bien).</summary>
+        public string Error { get; private set; }
+
+        public TransferService(Settings settings)
+        {
+            _settings = settings;
+        }
+
+        public string Alias => "kiddo · " + Environment.MachineName;
+
+        public void Start()
+        {
+            try
+            {
+                _cert = TlsIdentity.LoadOrCreate();
+                _fingerprint = TlsIdentity.Fingerprint(_cert);
+
+                _server = new LocalSendServer(_cert, SelfInfo)
+                {
+                    ApproveSender = Approve,
+                    ReceiveFolder = () => _settings.ReceiveFolder,
+                };
+                _server.Received += (s, files) => { var h = Received; if (h != null) h(s, files); };
+                _server.TextReceived += (s, text) => { var h = TextReceived; if (h != null) h(s, text); };
+                _server.Start(LocalSendServer.DefaultPort);
+
+                _discovery = new LocalSendDiscovery(SelfInfo, _fingerprint);
+                _discovery.Start();
+            }
+            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
+            {
+                Error = "Otro programa (¿LocalSend en el PC?) está usando el puerto 53317. Ciérralo y vuelve a abrir kiddo.";
+                Log.Error(Error);
+            }
+            catch (Exception ex)
+            {
+                Error = "No se pudo activar la recepción de archivos.";
+                Log.Error(Error, ex);
+            }
+        }
+
+        public Dictionary<string, object> SelfInfo()
+        {
+            return new Dictionary<string, object>
+            {
+                { "alias", Alias },
+                { "version", "2.1" },
+                { "deviceModel", "Windows" },
+                { "deviceType", "desktop" },
+                { "fingerprint", _fingerprint },
+                { "port", _server != null && _server.Port > 0 ? _server.Port : LocalSendServer.DefaultPort },
+                { "protocol", "https" },
+                { "download", false },
+            };
+        }
+
+        private bool Approve(SenderInfo sender, int fileCount)
+        {
+            var key = TrustKey(sender);
+            if (_settings.IsTrusted(key)) return true;
+
+            bool ok = AskApproval(sender, fileCount);
+            if (ok)
+            {
+                _settings.Trust(key);
+                _settings.Save();
+                Log.Info("Teléfono aprobado: " + sender.DisplayName);
+            }
+            return ok;
+        }
+
+        private static string TrustKey(SenderInfo s) =>
+            !string.IsNullOrEmpty(s.Fingerprint) ? s.Fingerprint : "alias:" + s.Alias;
+
+        /// <summary>Abre la carpeta de recibidos (y marca un archivo si se indica).</summary>
+        public static void OpenFolder(string folder, string selectFile = null)
+        {
+            try
+            {
+                if (selectFile != null && File.Exists(selectFile))
+                    System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + selectFile + "\"");
+                else
+                {
+                    Directory.CreateDirectory(folder);
+                    System.Diagnostics.Process.Start("explorer.exe", "\"" + folder + "\"");
+                }
+            }
+            catch (Exception ex) { Log.Error("No se pudo abrir la carpeta", ex); }
+        }
+
+        public void Dispose()
+        {
+            if (_discovery != null) _discovery.Dispose();
+            if (_server != null) _server.Dispose();
+            if (_cert != null) _cert.Dispose();
+        }
+    }
+}
