@@ -251,12 +251,13 @@ namespace Kiddo.Tests
                 {
                     WriteLine(ssl, "{\"t\":\"hello\",\"token\":\"secreto\",\"name\":\"Moto\"}");
                     Assert(ReadLine(ssl).Contains("welcome"), "debe dar la bienvenida");
-                    for (int i = 0; i < 40 && !link.IsConnected; i++) System.Threading.Thread.Sleep(25);
+                    for (int i = 0; i < 40 && (!link.IsConnected || phone == null); i++) System.Threading.Thread.Sleep(25);
                     Assert(link.IsConnected && phone == "Moto", "debe quedar conectado");
 
                     WriteLine(ssl, "{\"t\":\"clip\",\"text\":\"hola PC\"}");
                     WriteLine(ssl, "{\"t\":\"ping\"}");
                     Assert(ReadLine(ssl).Contains("pong"), "debe responder pong");
+                    for (int i = 0; i < 40 && clip == null; i++) System.Threading.Thread.Sleep(25);
                     Assert(clip == "hola PC", "portapapeles del teléfono");
 
                     link.SendClip("hola teléfono");
