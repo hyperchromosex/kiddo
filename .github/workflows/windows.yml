@@ -41,6 +41,9 @@ jobs:
             echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/kiddo.jks"
             echo "KIDDO_KEYSTORE=$RUNNER_TEMP/kiddo.jks" >> "$GITHUB_ENV"
             echo "KIDDO_KEYSTORE_PASSWORD=$KS_PW" >> "$GITHUB_ENV"
+            echo "Firmando con la llave fija de kiddo"
+          else
+            echo "Sin llave fija: se firma con una llave de prueba"
           fi
 
       - name: Compilar APK
@@ -48,7 +51,9 @@ jobs:
         run: gradle assembleRelease -PkiddoVersion=${{ steps.ver.outputs.version }} --no-daemon --stacktrace
 
       - name: Guardar el APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk kiddo.apk && ls -la kiddo.apk
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk kiddo.apk && ls -la kiddo.apk
+          keytool -printcert -jarfile kiddo.apk | grep -E "Owner|SHA256:" | head -2
 
       - uses: actions/upload-artifact@v4
         with:
