@@ -65,44 +65,47 @@ namespace Kiddo.UI
         }
 
         /// <summary>
-        /// Celular de líneas: contorno redondeado, cámara y bocina arriba, barra abajo.
-        /// Se ve bien desde 16 px (ícono de la bandeja) hasta tamaños grandes.
+        /// Celular de líneas: contorno redondeado grueso con un relleno suave, bocina arriba y barra abajo.
+        /// Las medidas se ajustan a píxeles enteros para que en la bandeja (16–24 px) se vea nítido,
+        /// del mismo grosor que los íconos de Wi‑Fi y sonido de Windows.
         /// </summary>
         public static void DrawPhone(Graphics g, RectangleF area, Color color)
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float h = area.Height * 0.94f;
-            float w = h * 0.56f;
-            float x = area.X + (area.Width - w) / 2f;
-            float y = area.Y + (area.Height - h) / 2f;
-            float stroke = Math.Max(1.3f, w * 0.1f);
-            var body = new RectangleF(x + stroke / 2, y + stroke / 2, w - stroke, h - stroke);
+            float size = Math.Min(area.Width, area.Height);
+            float stroke = (float)Math.Max(2.0, Math.Round(size / 8.0));
+            float h = (float)Math.Round(size);
+            float w = (float)Math.Round(h * 0.66f);
+            float x = (float)Math.Round(area.X + (area.Width - w) / 2f);
+            float y = (float)Math.Round(area.Y + (area.Height - h) / 2f);
 
-            using (var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            // El trazo se centra en el borde: medio grosor hacia adentro para que no se corte.
+            var body = new RectangleF(x + stroke / 2f, y + stroke / 2f, w - stroke, h - stroke);
+            float radius = Math.Max(2.5f, w * 0.26f);
+
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using (var path = Theme.RoundedRect(body, radius))
+            {
+                // Relleno suave: le da "peso" al ícono, como los de Windows.
+                using (var tint = new SolidBrush(Color.FromArgb(70, color)))
+                    g.FillPath(tint, path);
+                using (var pen = new Pen(color, stroke))
+                    g.DrawPath(pen, path);
+            }
+
             using (var brush = new SolidBrush(color))
             {
-                using (var path = Theme.RoundedRect(body, w * 0.24f))
-                    g.DrawPath(pen, path);
-
-                float detail = Math.Max(1f, stroke * 0.75f);
-                using (var thin = new Pen(color, detail) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                float detail = Math.Max(1f, (float)Math.Round(stroke * 0.6f));
+                // Barra de abajo
+                float barW = (float)Math.Round(w * 0.36f);
+                float barY = (float)Math.Round(y + h - stroke - detail - Math.Max(1f, h * 0.08f));
+                g.FillRectangle(brush, (float)Math.Round(x + (w - barW) / 2f), barY, barW, detail);
+                // Bocina de arriba (desde 20 px; a 16 px se vería como una mancha)
+                if (h >= 20f)
                 {
-                    // Barra de abajo
-                    float by = y + h * 0.86f;
-                    g.DrawLine(thin, x + w * 0.36f, by, x + w * 0.64f, by);
-
-                    // Bocina y cámara arriba (solo si hay espacio para que no se vea como una mancha)
-                    float ty = y + h * 0.13f;
-                    if (h >= 18f)
-                    {
-                        g.DrawLine(thin, x + w * 0.48f, ty, x + w * 0.62f, ty);
-                        float cam = detail * 1.1f;
-                        g.FillEllipse(brush, x + w * 0.38f - cam / 2, ty - cam / 2, cam, cam);
-                    }
-                    else
-                    {
-                        g.DrawLine(thin, x + w * 0.42f, ty, x + w * 0.58f, ty);
-                    }
+                    float topW = (float)Math.Round(w * 0.28f);
+                    float topY = (float)Math.Round(y + stroke + Math.Max(1f, h * 0.08f));
+                    g.FillRectangle(brush, (float)Math.Round(x + (w - topW) / 2f), topY, topW, detail);
                 }
             }
         }

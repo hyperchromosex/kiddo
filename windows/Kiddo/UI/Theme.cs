@@ -35,7 +35,7 @@ namespace Kiddo.UI
         public static readonly Color SecondaryBorder = Color.FromArgb(0x40, 0x40, 0x40);
 
         // Estados
-        public static readonly Color StatusOff = Color.FromArgb(0x8A, 0x8A, 0x8A);
+        public static readonly Color StatusOff = Color.FromArgb(0xB4, 0xB4, 0xB4);
         public static readonly Color StatusWaiting = Color.FromArgb(0xFC, 0xE1, 0x00);
 
         public static int ToRgb(Color c) => (c.R << 16) | (c.G << 8) | c.B;
