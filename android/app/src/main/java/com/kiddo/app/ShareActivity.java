@@ -34,10 +34,11 @@ public class ShareActivity extends Activity {
             if (!uris.isEmpty()) {
                 ClipData clip = ClipData.newRawUri("archivo", uris.get(0));
                 for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
-                startForegroundService(new Intent(this, LinkService.class)
+                Intent send = new Intent(this, LinkService.class)
                         .setAction(LinkService.ACTION_SEND_FILES)
-                        .setClipData(clip)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(clip);
+                startForegroundService(send);
                 Toast.makeText(this, "Enviando al PC…", Toast.LENGTH_SHORT).show();
                 return;
             }
