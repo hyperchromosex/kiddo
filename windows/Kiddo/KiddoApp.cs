@@ -44,8 +44,14 @@ namespace Kiddo
         private string _appCheckedSerial;
         private bool _appBusy;
 
-        public KiddoApp(IList<string> initialSend)
+        private readonly bool _justUpdated;
+        private UpdateInfo _update;
+        private bool _updating;
+        private System.Windows.Forms.Timer _updateTimer;
+
+        public KiddoApp(IList<string> initialSend, bool justUpdated = false)
         {
+            _justUpdated = justUpdated;
             _settings = Settings.Load();
 
             _panel = new PanelForm();
@@ -104,6 +110,12 @@ namespace Kiddo
                 if (link != null && link.IsConnected) ThreadPool.QueueUserWorkItem(_ => link.SendClip(text));
             };
             _panel.AppButtonClicked += InstallPhoneApp;
+            _panel.UpdateClicked += InstallUpdate;
+
+            // Buscar versiones nuevas: a los 5 s de abrir y luego cada 6 horas.
+            _updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+            _updateTimer.Tick += (s, e) => { _updateTimer.Interval = 6 * 60 * 60 * 1000; CheckForUpdate(); };
+            _updateTimer.Start();
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -186,7 +198,13 @@ namespace Kiddo
                     if (status == AppStatus.Ready || status == AppStatus.Outdated) PhoneApp.Wake(serial);
                 }
                 catch (Exception ex) { Log.Error("Revisar app del teléfono", ex); status = AppStatus.Unknown; }
-                _ui.Post(__ => { _appStatus = status; RefreshAppUi(); }, null);
+                _ui.Post(__ =>
+                {
+                    _appStatus = status;
+                    RefreshAppUi();
+                    // Recién actualizado el PC: actualizar también la app del teléfono, sin preguntar.
+                    if (_justUpdated && status == AppStatus.Outdated && !_appBusy) InstallPhoneApp();
+                }, null);
             });
         }
 
@@ -255,6 +273,67 @@ namespace Kiddo
                     _appCheckedSerial = error == null ? serial : null;
                     _phone.ShowMessage(error ?? "Listo. La app kiddo quedó instalada y conectada.", error != null);
                     RefreshAppUi();
+                }, null);
+            });
+        }
+
+        // ------------------------------------------------------------ actualizaciones
+
+        private void CheckForUpdate()
+        {
+            if (_updating) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                var info = Updater.Check();
+                _ui.Post(__ =>
+                {
+                    if (_exiting || _updating) return;
+                    _update = info;
+                    _panel.SetUpdate(info == null ? null : "Actualizar kiddo a " + info.Tag, false);
+                }, null);
+            });
+        }
+
+        private void InstallUpdate()
+        {
+            var info = _update;
+            if (info == null || _updating) return;
+            _updating = true;
+            _panel.SetUpdate("Descargando " + info.Tag + "…", true);
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string newDir = null, error = null;
+                try { newDir = Updater.Download(info); }
+                catch (Exception ex)
+                {
+                    Log.Error("Descargar actualización", ex);
+                    error = ex is System.IO.InvalidDataException ? ex.Message : "No se pudo descargar la actualización. Revisa tu internet.";
+                }
+                _ui.Post(__ =>
+                {
+                    if (error != null)
+                    {
+                        _updating = false;
+                        _panel.SetUpdate("Actualizar kiddo a " + info.Tag, false);
+                        _phone.ShowMessage(error, true);
+                        return;
+                    }
+                    try
+                    {
+                        // Soltar los archivos en uso (pantalla y adb) antes de reemplazarlos.
+                        _mirror.Dispose();
+                        Adb.KillServer();
+                        Updater.InstallAndRestart(newDir);
+                        Exit();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Instalar actualización", ex);
+                        _updating = false;
+                        _panel.SetUpdate("Actualizar kiddo a " + info.Tag, false);
+                        _phone.ShowMessage("No se pudo instalar la actualización. Cierra kiddo y reemplaza los archivos a mano.", true);
+                    }
                 }, null);
             });
         }
@@ -501,6 +580,7 @@ namespace Kiddo
             _tray.Visible = false;
             _panel.Hide();
             if (_pinTimer != null) _pinTimer.Dispose();
+            if (_updateTimer != null) _updateTimer.Dispose();
 
             // Avisar a la app del teléfono para que deje de buscar el PC.
             if (_link != null && _link.IsConnected)

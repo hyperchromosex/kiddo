@@ -33,6 +33,7 @@ namespace Kiddo.Tests
             Run("Rechazar teléfono desconocido", RejectFlow);
             Run("Token falso no puede subir archivos", BadTokenFlow);
             Run("PIN de la app kiddo", PinMatch);
+            Run("Detectar versión nueva en GitHub", UpdateParse);
             if (!PlainHttp)
             {
                 Run("Enlace con la app: saludo y portapapeles", LinkFlow);
@@ -193,6 +194,17 @@ namespace Kiddo.Tests
                 var r = Call(server.Port, "POST", "upload", "sessionId=" + session + "&fileId=a&token=falso", new byte[] { 9 });
                 Assert(r.Status == 403, "token falso debe dar 403: " + r.Status);
             }
+        }
+
+        private static void UpdateParse()
+        {
+            var json = "{\"tag_name\":\"v0.4.0\",\"assets\":[" +
+                "{\"name\":\"kiddo.apk\",\"browser_download_url\":\"https://x/kiddo.apk\",\"size\":1}," +
+                "{\"name\":\"kiddo-v0.4.0-windows.zip\",\"browser_download_url\":\"https://x/k.zip\",\"size\":123,\"digest\":\"sha256:ABCD\"}]}";
+            var u = Updater.Parse(json, new Version(0, 3, 3, 0));
+            Assert(u != null && u.Tag == "v0.4.0" && u.ZipUrl == "https://x/k.zip" && u.Sha256 == "ABCD" && u.Size == 123, "debe encontrar el .zip de Windows");
+            Assert(Updater.Parse(json, new Version(0, 4, 0, 0)) == null, "misma versión: nada que actualizar");
+            Assert(Updater.Parse(json, new Version(0, 5, 0, 0)) == null, "versión más vieja: nada que actualizar");
         }
 
         private static void PinMatch()

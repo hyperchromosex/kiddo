@@ -15,7 +15,7 @@
     <RootNamespace>Kiddo</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>kiddo.ico</ApplicationIcon>
-    <Version>0.3.3</Version>
+    <Version>0.4.0</Version>
     <Product>kiddo</Product>
     <Description>kiddo: tu teléfono Android en tu PC</Description>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -27,6 +27,8 @@
     <!-- Partes de .NET Framework que no vienen por defecto: JSON y llaves protegidas -->
     <Reference Include="System.Security" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 
   <ItemGroup>

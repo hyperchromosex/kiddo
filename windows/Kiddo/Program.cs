@@ -15,6 +15,16 @@ namespace Kiddo
         private static void Main(string[] args)
         {
             var toSend = ParseSendArgs(args);
+            bool updated = Array.IndexOf(args, "--updated") >= 0;
+
+            // Tras actualizarse, esperar a que la versión anterior termine de cerrarse.
+            int waitIdx = Array.IndexOf(args, "--wait-pid");
+            int oldPid;
+            if (waitIdx >= 0 && waitIdx + 1 < args.Length && int.TryParse(args[waitIdx + 1], out oldPid))
+            {
+                try { System.Diagnostics.Process.GetProcessById(oldPid).WaitForExit(20000); } catch { }
+            }
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
 
             bool createdNew;
             using (var mutex = new Mutex(true, MutexName, out createdNew))
@@ -35,9 +45,10 @@ namespace Kiddo
                 AppDomain.CurrentDomain.UnhandledException += (s, e) =>
                     Log.Error("Error inesperado: " + e.ExceptionObject);
 
-                Log.Info("kiddo iniciado");
+                Log.Info("kiddo iniciado" + (updated ? " (recién actualizado)" : ""));
+                Updater.CleanupOldFiles();
 
-                var app = new KiddoApp(toSend);
+                var app = new KiddoApp(toSend, updated);
                 using (var channel = new InstanceChannel((cmd, arg) => app.HandleCommand(cmd, arg)))
                 {
                     channel.Start();

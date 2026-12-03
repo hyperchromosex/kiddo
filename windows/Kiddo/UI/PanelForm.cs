@@ -21,6 +21,9 @@ namespace Kiddo.UI
         private readonly KButton _screen = new KButton(KButtonKind.Primary) { Text = "Ver pantalla" };
         private readonly KButton _wifi = new KButton(KButtonKind.Secondary) { Text = "Activar Wi‑Fi" };
         private readonly KButton _appButton = new KButton(KButtonKind.Secondary);
+        private readonly KButton _updateButton = new KButton(KButtonKind.Secondary);
+        private string _updateText;
+        private bool _updateBusy;
         private string _appButtonText;
         private readonly KButton _ipToggle = new KButton(KButtonKind.Link) { Text = "Conectar por IP", TextAlign = ContentAlignment.MiddleLeft };
         private readonly TextBox _ipBox = new TextBox();
@@ -53,6 +56,7 @@ namespace Kiddo.UI
         public event Action PinClicked;
         public event Action OpenFolderClicked;
         public event Action AppButtonClicked;
+        public event Action UpdateClicked;
         public event Action ChangeFolderClicked;
 
         private const string HelpText =
@@ -142,6 +146,7 @@ namespace Kiddo.UI
             _wifi.Click += (s, e) => { var h = EnableWifiClicked; if (h != null) h(); };
             _ipGo.Click += (s, e) => FireConnectIp();
             _appButton.Click += (s, e) => { var h = AppButtonClicked; if (h != null) h(); };
+            _updateButton.Click += (s, e) => { var h = UpdateClicked; if (h != null) h(); };
             _ipToggle.Click += (s, e) => { _showIp = !_showIp; Relayout(); if (_showIp) _ipBox.Focus(); };
             _helpLink.Click += (s, e) => { _showHelp = !_showHelp; Relayout(); };
             _exitLink.Click += (s, e) => { var h = ExitClicked; if (h != null) h(); };
@@ -149,7 +154,7 @@ namespace Kiddo.UI
 
             Controls.AddRange(new Control[]
             {
-                _title, _version, _card, _approval, _approve, _reject, _message, _screen, _wifi, _appButton, _ipToggle, _ipBox, _ipGo,
+                _title, _version, _card, _approval, _approve, _reject, _message, _screen, _wifi, _appButton, _updateButton, _ipToggle, _ipBox, _ipGo,
                 _filesLabel, _openFolder, _changeFolder, _help, _helpLink, _pinLink, _exitLink,
             });
 
@@ -239,6 +244,14 @@ namespace Kiddo.UI
             if (snap.Connected) _showIp = false;
             Relayout();
             if (Visible) PlaceNearClock();
+        }
+
+        /// <summary>Botón de actualización de kiddo (null = no hay versión nueva).</summary>
+        public void SetUpdate(string text, bool busy)
+        {
+            _updateText = text;
+            _updateBusy = busy;
+            Relayout();
         }
 
         /// <summary>Estado de la app kiddo del teléfono: conectada o no, y el botón a mostrar (o null).</summary>
@@ -387,6 +400,16 @@ namespace Kiddo.UI
                 _ipGo.Bounds = new Rectangle(pad + inner - goW, y, goW, h);
                 _ipGo.Enabled = !busy;
                 y += h + Dpi.S(8);
+            }
+
+            bool showUpdate = _updateText != null;
+            _updateButton.Visible = showUpdate;
+            if (showUpdate)
+            {
+                _updateButton.Text = _updateText;
+                _updateButton.Enabled = !_updateBusy;
+                _updateButton.Bounds = new Rectangle(pad, y, inner, Dpi.S(32));
+                y += _updateButton.Height + Dpi.S(8);
             }
 
             _filesLabel.Text = "Archivos recibidos en: " + FriendlyFolder(_receiveFolder);

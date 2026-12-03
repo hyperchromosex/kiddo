@@ -36,6 +36,10 @@ Con el teléfono conectado (cable o Wi‑Fi), el panel muestra **Instalar app ki
   La primera vez kiddo te pregunta si aceptas ese teléfono; después los archivos llegan solos a la carpeta que elijas en el panel (por defecto `Descargas\kiddo`). Si mandas un texto, queda copiado en el portapapeles.
 - La primera vez Windows puede preguntar si kiddo puede usar la red: marca **Redes privadas** y toca **Permitir**.
 
+### Actualizar
+
+Desde la v0.4, kiddo revisa solo si hay una versión nueva (al abrir y cada 6 horas). Si la hay, el panel muestra **Actualizar kiddo a vX.Y.Z**: un clic la descarga (verificando su huella SHA‑256), la instala, se reinicia y actualiza también la app del teléfono.
+
 Si reinicias el teléfono, conecta el cable una vez y toca **Activar Wi‑Fi** otra vez (con Android 11 o superior esto dejará de ser necesario en una versión futura).
 
 ## Para desarrollar
@@ -79,5 +83,6 @@ kiddo/
 2. **v0.2 · Archivos** – pasar archivos en ambos sentidos. ✅
 3. **v0.3 · App Android (MVP)** – emparejar por adb, conexión automática, copiar y pegar. ✅
 4. **v0.4 · Pulido** – ventana integrada, instalador.
-5. **v0.5 · Extras** – notificaciones, multimedia, fotos.
-6. **v1.0 · Estable**.
+5. **v0.4 · Actualizar con un clic** ✅
+6. **v0.5 · Extras** – notificaciones, multimedia, fotos.
+7. **v1.0 · Estable**.
