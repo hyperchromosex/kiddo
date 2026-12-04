@@ -38,6 +38,7 @@ namespace Kiddo.Tests
             {
                 Run("Enlace con la app: saludo y portapapeles", LinkFlow);
                 Run("Enlace con la app: token inválido", LinkDenied);
+                Run("Reabrir el puerto justo después de cerrar (reinicio/actualización)", LinkReopen);
             }
 
             Console.WriteLine();
@@ -279,6 +280,27 @@ namespace Kiddo.Tests
                 for (int i = 0; i < 40 && link.IsConnected; i++) System.Threading.Thread.Sleep(25);
                 Assert(!link.IsConnected, "debe notar la desconexión");
             }
+        }
+
+        private static void LinkReopen()
+        {
+            System.Security.Cryptography.X509Certificates.X509Certificate2 cert;
+            int port;
+            using (var link = StartLink(out cert))
+            {
+                port = link.Port;
+                // Una conexión que el servidor cierra deja el puerto en TIME_WAIT.
+                System.Net.Sockets.TcpClient tcp;
+                using (var ssl = ConnectLink(port, out tcp))
+                using (tcp)
+                {
+                    WriteLine(ssl, "{\"t\":\"hello\",\"token\":\"falso\"}");
+                    ReadLine(ssl);
+                }
+            }
+            var again = new Kiddo.Core.Link.LinkServer(cert, TlsIdentity.Fingerprint(cert), t => true);
+            try { again.Start(port); }
+            finally { again.Dispose(); }
         }
 
         private static void LinkDenied()

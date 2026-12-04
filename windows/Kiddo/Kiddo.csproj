@@ -15,7 +15,7 @@
     <RootNamespace>Kiddo</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>kiddo.ico</ApplicationIcon>
-    <Version>0.4.2</Version>
+    <Version>0.4.3</Version>
     <Product>kiddo</Product>
     <Description>kiddo: tu teléfono Android en tu PC</Description>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>

@@ -185,12 +185,14 @@ namespace Kiddo
                 }, null);
                 link.Disconnected += () => _ui.Post(_ => { _appLinked = false; RefreshAppUi(); }, null);
                 link.ClipReceived += text => _ui.Post(_ => { if (!_exiting) _clip.SetFromPhone(text); }, null);
-                link.Start();
+                TransferService.StartWithRetry(() => link.Start());
                 _link = link;
             }
             catch (Exception ex)
             {
                 Log.Error("No se pudo iniciar el enlace con la app del teléfono", ex);
+                _ui.Post(_ => _phone.ShowMessage(
+                    "La conexión con la app del teléfono no arrancó (puerto 53318 ocupado). Cierra kiddo y vuelve a abrirlo.", true), null);
             }
         }
 
@@ -241,7 +243,12 @@ namespace Kiddo
         private void InstallPhoneApp()
         {
             var snap = _phone.Current;
-            if (!snap.Connected || _appBusy || _link == null) return;
+            if (!snap.Connected || _appBusy) return;
+            if (_link == null)
+            {
+                _phone.ShowMessage("La conexión con la app del teléfono no arrancó. Cierra kiddo y vuelve a abrirlo.", true);
+                return;
+            }
             _appBusy = true;
             RefreshAppUi();
             _phone.ShowMessage(_appStatus == AppStatus.NeedsPairing ? "Emparejando…" : "Instalando la app en el teléfono…", false);

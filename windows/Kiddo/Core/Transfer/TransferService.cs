@@ -51,7 +51,7 @@ namespace Kiddo.Core.Transfer
                 };
                 _server.Received += (s, files) => { var h = Received; if (h != null) h(s, files); };
                 _server.TextReceived += (s, text) => { var h = TextReceived; if (h != null) h(s, text); };
-                _server.Start(LocalSendServer.DefaultPort);
+                StartWithRetry(() => _server.Start(LocalSendServer.DefaultPort));
 
                 _discovery = new LocalSendDiscovery(SelfInfo, _fingerprint);
                 _discovery.Start();
@@ -73,6 +73,23 @@ namespace Kiddo.Core.Transfer
         {
             _cert = TlsIdentity.LoadOrCreate();
             _fingerprint = TlsIdentity.Fingerprint(_cert);
+        }
+
+        /// <summary>
+        /// Abre un puerto reintentando unos segundos: justo después de actualizarse o reiniciarse,
+        /// la copia anterior de kiddo puede tardar un momento en soltarlo.
+        /// </summary>
+        public static void StartWithRetry(Action start)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try { start(); return; }
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt < 10)
+                {
+                    Log.Info("Puerto ocupado, reintentando (" + attempt + ")");
+                    System.Threading.Thread.Sleep(1500);
+                }
+            }
         }
 
         public Dictionary<string, object> SelfInfo()

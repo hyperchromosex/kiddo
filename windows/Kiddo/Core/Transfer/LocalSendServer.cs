@@ -85,7 +85,8 @@ namespace Kiddo.Core.Transfer
         public void Start(int port = DefaultPort)
         {
             _listener = new TcpListener(IPAddress.Any, port);
-            _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ExclusiveAddressUse, true);
+            // Sin "uso exclusivo": con él, Windows no deja reabrir el puerto durante unos minutos
+            // después de cerrar kiddo (conexiones en TIME_WAIT), y el teléfono no podía conectarse.
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             _acceptThread = new Thread(AcceptLoop) { IsBackground = true, Name = "kiddo-localsend" };
