@@ -60,6 +60,7 @@ namespace Kiddo.Core.Link
         public void Start(int port = DefaultPort)
         {
             _listener = new TcpListener(IPAddress.Any, port);
+            Native.NoInherit(_listener.Server);
             // Sin "uso exclusivo": con él, Windows no deja reabrir el puerto durante unos minutos
             // después de cerrar kiddo (conexiones en TIME_WAIT), y el teléfono no podía conectarse.
             _listener.Start();
@@ -123,6 +124,7 @@ namespace Kiddo.Core.Link
                 TcpClient client;
                 try { client = _listener.AcceptTcpClient(); }
                 catch { if (_stopping) return; Thread.Sleep(200); continue; }
+                Native.NoInherit(client.Client);
                 var t = new Thread(() => Handle(client)) { IsBackground = true, Name = "kiddo-link-session" };
                 t.Start();
             }
@@ -240,6 +242,7 @@ namespace Kiddo.Core.Link
                         {
                             using (var udp = new UdpClient(new IPEndPoint(local, 0)))
                             {
+                                Native.NoInherit(udp.Client);
                                 udp.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 1);
                                 udp.Send(payload, payload.Length, target);
                             }

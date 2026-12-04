@@ -347,7 +347,11 @@ namespace Kiddo
                     try
                     {
                         // Soltar los archivos en uso (pantalla y adb) antes de reemplazarlos.
+                        // Primero dejar de vigilar adb (si no, lo vuelve a abrir), y después cerrarlo.
                         _mirror.Dispose();
+                        _phone.Dispose();
+                        if (_link != null) _link.Dispose();
+                        _transfer.Dispose();
                         Adb.KillServer();
                         Updater.InstallAndRestart(newDir);
                         Exit();
@@ -617,7 +621,7 @@ namespace Kiddo
             }
 
             _mirror.Dispose();
-            _phone.Dispose();
+            _phone.Dispose(); // antes de cerrar adb, para que no lo vuelva a abrir
             _sendTimer.Dispose();
             if (_link != null) _link.Dispose();
             _clip.Dispose();

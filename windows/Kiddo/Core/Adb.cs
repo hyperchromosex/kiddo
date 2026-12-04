@@ -86,6 +86,7 @@ namespace Kiddo.Core
         {
             using (var client = new TcpClient())
             {
+                Native.NoInherit(client.Client);
                 client.Connect("127.0.0.1", ServerPort);
                 using (cancel.Register(() => { try { client.Close(); } catch { } }))
                 {

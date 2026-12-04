@@ -39,6 +39,7 @@ namespace Kiddo.Tests
                 Run("Enlace con la app: saludo y portapapeles", LinkFlow);
                 Run("Enlace con la app: token inválido", LinkDenied);
                 Run("Reabrir el puerto justo después de cerrar (reinicio/actualización)", LinkReopen);
+                Run("Los programas que abre kiddo no se quedan con sus puertos", NoSocketInheritance);
             }
 
             Console.WriteLine();
@@ -301,6 +302,34 @@ namespace Kiddo.Tests
             var again = new Kiddo.Core.Link.LinkServer(cert, TlsIdentity.Fingerprint(cert), t => true);
             try { again.Start(port); }
             finally { again.Dispose(); }
+        }
+
+        private static void NoSocketInheritance()
+        {
+            System.Security.Cryptography.X509Certificates.X509Certificate2 cert;
+            int port;
+            System.Diagnostics.Process child;
+            using (var link = StartLink(out cert))
+            {
+                port = link.Port;
+                // Igual que kiddo abre adb: proceso hijo con salida redirigida (hereda manejadores).
+                child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 8 127.0.0.1")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                });
+            }
+            try
+            {
+                var again = new Kiddo.Core.Link.LinkServer(cert, TlsIdentity.Fingerprint(cert), t => true);
+                try { again.Start(port); }
+                finally { again.Dispose(); }
+            }
+            finally
+            {
+                try { child.Kill(); } catch { }
+            }
         }
 
         private static void LinkDenied()

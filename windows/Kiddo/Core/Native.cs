@@ -26,6 +26,25 @@ namespace Kiddo.Core
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         public static extern bool DestroyIcon(IntPtr handle);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetHandleInformation(IntPtr hObject, int dwMask, int dwFlags);
+
+        /// <summary>
+        /// Evita que los programas que abre kiddo (adb, scrcpy) "hereden" este socket.
+        /// En .NET Framework se heredan por defecto: el servidor de adb, que sigue vivo
+        /// después de cerrar kiddo, se quedaba con los puertos 53317/53318 y la siguiente
+        /// copia de kiddo no podía abrirlos.
+        /// </summary>
+        public static void NoInherit(System.Net.Sockets.Socket socket)
+        {
+            try
+            {
+                if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+                    SetHandleInformation(socket.Handle, 1 /* HANDLE_FLAG_INHERIT */, 0);
+            }
+            catch { }
+        }
+
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 

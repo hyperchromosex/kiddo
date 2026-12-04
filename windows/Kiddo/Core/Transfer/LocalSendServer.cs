@@ -85,6 +85,7 @@ namespace Kiddo.Core.Transfer
         public void Start(int port = DefaultPort)
         {
             _listener = new TcpListener(IPAddress.Any, port);
+            Native.NoInherit(_listener.Server);
             // Sin "uso exclusivo": con él, Windows no deja reabrir el puerto durante unos minutos
             // después de cerrar kiddo (conexiones en TIME_WAIT), y el teléfono no podía conectarse.
             _listener.Start();
@@ -101,6 +102,7 @@ namespace Kiddo.Core.Transfer
                 TcpClient client;
                 try { client = _listener.AcceptTcpClient(); }
                 catch { if (_stopping) return; Thread.Sleep(200); continue; }
+                Native.NoInherit(client.Client);
                 ThreadPool.QueueUserWorkItem(_ => Handle(client));
             }
         }

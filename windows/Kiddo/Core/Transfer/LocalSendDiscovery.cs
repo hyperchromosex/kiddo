@@ -34,6 +34,7 @@ namespace Kiddo.Core.Transfer
         public void Start()
         {
             _udp = new UdpClient { ExclusiveAddressUse = false };
+            Native.NoInherit(_udp.Client);
             _udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             _udp.Client.Bind(new IPEndPoint(IPAddress.Any, Port));
             JoinGroupOnAllInterfaces();
@@ -59,6 +60,7 @@ namespace Kiddo.Core.Transfer
                 {
                     using (var sender = new UdpClient(new IPEndPoint(local, 0)))
                     {
+                        Native.NoInherit(sender.Client);
                         sender.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 1);
                         sender.Send(bytes, bytes.Length, new IPEndPoint(Group, Port));
                     }
