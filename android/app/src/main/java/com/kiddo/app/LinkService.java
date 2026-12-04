@@ -48,6 +48,7 @@ public class LinkService extends Service implements LinkClient.Listener {
     static final String ACTION_SEND_TEXT = "com.kiddo.app.SEND_TEXT";
     static final String EXTRA_TEXT = "text";
     static final String ACTION_STOP = "com.kiddo.app.STOP";
+    static final String ACTION_RECONNECT = "com.kiddo.app.RECONNECT";
 
     private static final String CH_LINK = "link";
     private static final String CH_FILES = "files";
@@ -77,6 +78,18 @@ public class LinkService extends Service implements LinkClient.Listener {
             context.startForegroundService(new Intent(context, LinkService.class));
         } catch (Exception e) {
             Log.w(TAG, "No se pudo iniciar el servicio: " + e);
+        }
+    }
+
+    /** Emparejamiento nuevo: reconectar de inmediato con los datos nuevos. */
+    static void reconnect(Context context) {
+        Prefs prefs = new Prefs(context);
+        prefs.setPaused(false);
+        if (!prefs.isPaired()) return;
+        try {
+            context.startForegroundService(new Intent(context, LinkService.class).setAction(ACTION_RECONNECT));
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo reconectar: " + e);
         }
     }
 
@@ -144,6 +157,12 @@ public class LinkService extends Service implements LinkClient.Listener {
                 pause(this);
                 return START_NOT_STICKY;
             }
+            if (ACTION_RECONNECT.equals(action)) {
+                // Datos de emparejamiento nuevos: soltar la conexión vieja y buscar ya mismo.
+                LinkClient c = client;
+                if (c != null) c.close();
+                kick();
+            }
             if (ACTION_SEND_TEXT.equals(action)) {
                 String text = intent.getStringExtra(EXTRA_TEXT);
                 if (text != null && !text.isEmpty()) sendText(text);
@@ -198,7 +217,7 @@ public class LinkService extends Service implements LinkClient.Listener {
             }
             if (!connected && running) {
                 // No respondió ninguna IP conocida: escuchar el "faro" del PC un rato.
-                String host = listenForBeacon(12_000);
+                String host = listenForBeacon(8_000);
                 if (host != null) connected = tryHost(host);
             }
 

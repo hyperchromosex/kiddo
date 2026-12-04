@@ -43,6 +43,7 @@ namespace Kiddo
         private AppStatus _appStatus = AppStatus.Unknown;
         private string _appCheckedSerial;
         private bool _appBusy;
+        private bool _appErrorShown;
 
         private readonly bool _justUpdated;
         private UpdateInfo _update;
@@ -169,7 +170,13 @@ namespace Kiddo
             {
                 var link = new LinkServer(_transfer.Certificate, _transfer.Fingerprint,
                     token => PhoneApp.TokenMatches(token, _settings.LinkTokenHash));
-                link.Connected += name => _ui.Post(_ => { _appLinked = true; RefreshAppUi(); }, null);
+                link.Connected += name => _ui.Post(_ =>
+                {
+                    _appLinked = true;
+                    // Si quedó un aviso de "no logró conectarse", ya no aplica.
+                    if (_appErrorShown) { _appErrorShown = false; _phone.ShowMessage("", false); }
+                    RefreshAppUi();
+                }, null);
                 link.Disconnected += () => _ui.Post(_ => { _appLinked = false; RefreshAppUi(); }, null);
                 link.ClipReceived += text => _ui.Post(_ => { if (!_exiting) _clip.SetFromPhone(text); }, null);
                 link.Start();
@@ -253,11 +260,11 @@ namespace Kiddo
                     Log.Error("Instalar app del teléfono", ex);
                     error = "Algo salió mal al instalar la app.";
                 }
-                // Confirmar de verdad: esperar a que la app se conecte con el token nuevo (hasta 25 s).
+                // Confirmar de verdad: esperar a que la app se conecte con el token nuevo (hasta 60 s).
                 if (error == null)
                 {
                     bool linked = false;
-                    for (int i = 0; i < 50 && !linked; i++)
+                    for (int i = 0; i < 120 && !linked; i++)
                     {
                         Thread.Sleep(500);
                         var l = _link;
@@ -271,6 +278,9 @@ namespace Kiddo
                     _appBusy = false;
                     _appStatus = error == null ? AppStatus.Ready : AppStatus.Unknown;
                     _appCheckedSerial = error == null ? serial : null;
+                    // Si se conectó mientras tanto, no mostrar el error.
+                    if (error != null && _appLinked) error = null;
+                    _appErrorShown = error != null;
                     _phone.ShowMessage(error ?? "Listo. La app kiddo quedó instalada y conectada.", error != null);
                     RefreshAppUi();
                 }, null);

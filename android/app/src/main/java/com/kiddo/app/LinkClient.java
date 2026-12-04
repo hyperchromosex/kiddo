@@ -55,7 +55,7 @@ final class LinkClient {
             Socket raw = new Socket();
             raw.connect(new InetSocketAddress(host, prefs.linkPort()), timeoutMs);
             SSLSocket s = (SSLSocket) f.createSocket(raw, host, prefs.linkPort(), true);
-            s.setSoTimeout(READ_TIMEOUT_MS);
+            s.setSoTimeout(10_000); // el saludo cifrado no debe tardar más de 10 s
             s.setTcpNoDelay(true);
             s.startHandshake();
             socket = s;
@@ -84,6 +84,7 @@ final class LinkClient {
 
         JSONObject first = new JSONObject(readLine(in));
         if (!"welcome".equals(first.optString("t"))) throw new SecurityException("El PC rechazó la conexión");
+        s.setSoTimeout(READ_TIMEOUT_MS);
         listener.onConnected(first.optString("pc", prefs.pcName()), host);
 
         Thread pinger = new Thread(() -> {

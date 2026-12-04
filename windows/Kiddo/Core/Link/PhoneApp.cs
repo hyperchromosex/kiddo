@@ -96,7 +96,13 @@ namespace Kiddo.Core.Link
             var token = BitConverter.ToString(tokenBytes).Replace("-", "").ToLowerInvariant();
             saveTokenHash(HashToken(token));
 
-            var hosts = string.Join(",", LocalSendDiscovery.LocalIPv4Addresses().Select(a => a.ToString()));
+            // IPs del PC, primero las de la misma red que el teléfono (así no pierde tiempo
+            // probando adaptadores virtuales como Hyper-V, WSL o VPN).
+            var phoneIp = PhoneIp(serial);
+            var hosts = string.Join(",", LocalSendDiscovery.LocalIPv4Addresses()
+                .Select(a => a.ToString())
+                .OrderByDescending(ip => SharedPrefix(ip, phoneIp)));
+            Log.Info("Emparejar: IP del teléfono " + (phoneIp ?? "?") + ", IPs del PC " + hosts);
             var q = (Func<string, string>)PhoneSender.ShellQuote;
             var cmd = "am broadcast -a " + Package + ".PAIR -n " + Package + "/.PairReceiver" +
                       " --es pc " + q(Environment.MachineName) +
@@ -119,6 +125,25 @@ namespace Kiddo.Core.Link
         public static void Wake(string serial)
         {
             Adb.Shell(serial, "am broadcast -a " + Package + ".WAKE -n " + Package + "/.PairReceiver", 10000);
+        }
+
+        private static string PhoneIp(string serial)
+        {
+            int colon = serial.LastIndexOf(':');
+            System.Net.IPAddress parsed;
+            if (colon > 0 && System.Net.IPAddress.TryParse(serial.Substring(0, colon), out parsed)) return parsed.ToString();
+            try { return Adb.GetWifiIp(serial); } catch { return null; }
+        }
+
+        /// <summary>Cuántos números iniciales comparten dos IPs (3 = misma red de casa).</summary>
+        private static int SharedPrefix(string a, string b)
+        {
+            if (a == null || b == null) return 0;
+            var x = a.Split('.');
+            var y = b.Split('.');
+            int n = 0;
+            while (n < 4 && n < x.Length && n < y.Length && x[n] == y[n]) n++;
+            return n;
         }
 
         public static string HashToken(string token)

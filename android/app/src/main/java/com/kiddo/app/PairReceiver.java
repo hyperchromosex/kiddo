@@ -34,7 +34,7 @@ public class PairReceiver extends BroadcastReceiver {
                 token);
         Log.i("kiddo", "Emparejado con " + intent.getStringExtra("pc"));
         setResultCode(1);
-        LinkService.resume(context);
+        LinkService.reconnect(context);
     }
 
     private static String nz(String s) {
