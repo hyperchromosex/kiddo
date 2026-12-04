@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
         toggleSearch = findViewById(R.id.toggleSearch);
         toggleSearch.setOnClickListener(v -> {
             if (LinkService.state == LinkService.PAUSED) LinkService.resume(this);
-            else LinkService.pause(this);
+            else LinkService.disconnectAll(this);
             render();
         });
 
@@ -114,8 +114,8 @@ public class MainActivity extends Activity {
             showMessage("Conecta el teléfono al PC con el cable, abre kiddo en el PC y toca " +
                     "“Instalar app kiddo en el teléfono”. Se empareja solo.");
         } else if (st == LinkService.PAUSED) {
-            showMessage("kiddo no está buscando tu PC. Vuelve a buscar solo cuando abras kiddo en el PC, " +
-                    "o al tocar “Buscar mi PC”.");
+            showMessage("Desconectado del PC (también la pantalla). Para volver, toca “Buscar mi PC”. " +
+                    "También se reconecta solo cuando abres kiddo en el PC.");
         } else if (st == LinkService.SEARCHING) {
             String detail = LinkService.lastError;
             showMessage("El PC y el teléfono deben estar en el mismo Wi‑Fi, con kiddo abierto en el PC." +

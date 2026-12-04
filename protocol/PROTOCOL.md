@@ -44,6 +44,7 @@ El PC ya está conectado al teléfono por adb (cable o Wi‑Fi), y adb solo func
 | `clip` | ambos | `text` |
 | `files` | PC → teléfono | `paths` (archivos que el PC acaba de copiar por adb) |
 | `bye` | PC → teléfono | kiddo se cierra en el PC: la app deja de buscar (pausa) |
+| `disconnect` | teléfono → PC | el usuario tocó "Desconectar": el PC cierra la pantalla y suelta adb por Wi‑Fi hasta que la app vuelva |
 
 Al abrir kiddo, el PC despierta a la app en pausa por adb:
 `am broadcast -a com.kiddo.app.WAKE -n com.kiddo.app/.PairReceiver` (mismo permiso DUMP).

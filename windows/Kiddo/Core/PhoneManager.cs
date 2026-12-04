@@ -56,6 +56,7 @@ namespace Kiddo.Core
         private string _message = "";
         private bool _messageIsError;
         private PhoneState _lastState = PhoneState.Disconnected;
+        private volatile bool _wifiSuspended;
 
         public event Action<PhoneSnapshot> Changed;
 
@@ -164,6 +165,31 @@ namespace Kiddo.Core
             });
         }
 
+        /// <summary>
+        /// "Desconectar" desde el teléfono: suelta la conexión por Wi‑Fi y no la reintenta
+        /// hasta que la app del teléfono vuelva (Buscar mi PC) o se abra kiddo de nuevo.
+        /// </summary>
+        public void SuspendWifi()
+        {
+            _wifiSuspended = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                List<string> wifi;
+                lock (_lock) wifi = _devices.Where(d => d.IsWifi).Select(d => d.Serial).ToList();
+                if (!string.IsNullOrEmpty(_settings.LastIp)) wifi.Add(_settings.LastIp + ":" + Adb.WifiPort);
+                foreach (var target in wifi.Distinct()) Adb.Disconnect(target);
+                Log.Info("Desconectado a pedido del teléfono");
+                Refresh();
+            });
+        }
+
+        public void ResumeWifi()
+        {
+            if (!_wifiSuspended) return;
+            _wifiSuspended = false;
+            ThreadPool.QueueUserWorkItem(_ => ReconnectTick());
+        }
+
         public void ShowMessage(string text, bool isError)
         {
             SetMessage(text, isError);
@@ -218,7 +244,7 @@ namespace Kiddo.Core
 
         private void ReconnectTick()
         {
-            if (_cts.IsCancellationRequested || _busy) return;
+            if (_cts.IsCancellationRequested || _busy || _wifiSuspended) return;
             var ip = _settings.LastIp;
             if (string.IsNullOrEmpty(ip)) return;
             if (Current.State == PhoneState.Wifi) return;
@@ -330,6 +356,7 @@ namespace Kiddo.Core
             switch (s.State)
             {
                 case PhoneState.Disconnected:
+                    if (_wifiSuspended) return "Desconectaste desde el teléfono. Para volver, toca “Buscar mi PC” en la app del teléfono.";
                     return string.IsNullOrEmpty(_settings.LastIp)
                         ? "Conecta tu teléfono con el cable USB para empezar."
                         : "Buscando tu teléfono en el Wi‑Fi… Si lo reiniciaste, conéctalo por cable una vez.";

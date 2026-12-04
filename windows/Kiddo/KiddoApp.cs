@@ -180,6 +180,7 @@ namespace Kiddo
                 link.Connected += name => _ui.Post(_ =>
                 {
                     _appLinked = true;
+                    _phone.ResumeWifi(); // si se había desconectado desde el teléfono, volver a conectar la pantalla
                     // Si quedó un aviso de "no logró conectarse", ya no aplica.
                     if (_appErrorShown) { _appErrorShown = false; _phone.ShowMessage("", false); }
                     RefreshAppUi();
@@ -188,6 +189,12 @@ namespace Kiddo
                 link.ClipReceived += text => _ui.Post(_ => { if (!_exiting) _clip.SetFromPhone(text); }, null);
                 // La app del teléfono tiene un token viejo: volver a emparejar solo (por adb, que es seguro).
                 link.Denied += () => _ui.Post(_ => OnLinkDenied(), null);
+                link.DisconnectRequested += () => _ui.Post(_ =>
+                {
+                    if (_exiting) return;
+                    _mirror.Close();
+                    _phone.SuspendWifi();
+                }, null);
                 TransferService.StartWithRetry(() => link.Start());
                 _link = link;
             }

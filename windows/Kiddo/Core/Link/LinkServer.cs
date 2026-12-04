@@ -38,6 +38,8 @@ namespace Kiddo.Core.Link
         public event Action<string> ClipReceived;
         /// <summary>La app del teléfono intentó conectarse con un token que ya no vale.</summary>
         public event Action Denied;
+        /// <summary>El usuario tocó "Desconectar" en el teléfono: cerrar todo, pantalla incluida.</summary>
+        public event Action DisconnectRequested;
 
         public int Port { get; private set; }
 
@@ -177,6 +179,10 @@ namespace Kiddo.Core.Link
                     {
                         case "ping":
                             lock (session.WriteLock) WriteRaw(ssl, new Dictionary<string, object> { { "t", "pong" } });
+                            break;
+                        case "disconnect":
+                            var hdis = DisconnectRequested;
+                            if (hdis != null) hdis();
                             break;
                         case "clip":
                             var text = Json.Str(msg, "text");

@@ -144,6 +144,14 @@ final class LinkClient {
         return line;
     }
 
+    /** Pide al PC que también cierre la pantalla y la conexión por Wi‑Fi (adb). */
+    void sendDisconnect() {
+        try {
+            send(new JSONObject().put("t", "disconnect"));
+        } catch (Exception ignored) {
+        }
+    }
+
     void sendClip(String text) {
         try {
             send(new JSONObject().put("t", "clip").put("text", text));

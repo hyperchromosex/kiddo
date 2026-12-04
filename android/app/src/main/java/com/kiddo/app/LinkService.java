@@ -101,6 +101,15 @@ public class LinkService extends Service implements LinkClient.Listener {
         start(context);
     }
 
+    /** "Desconectar": avisa al PC para que cierre todo (pantalla incluida) y luego pausa. */
+    static void disconnectAll(Context context) {
+        try {
+            context.startService(new Intent(context, LinkService.class).setAction(ACTION_STOP));
+        } catch (Exception e) {
+            pause(context);
+        }
+    }
+
     /** Deja de buscar el PC hasta que se pida de nuevo. */
     static void pause(Context context) {
         new Prefs(context).setPaused(true);
@@ -157,7 +166,16 @@ public class LinkService extends Service implements LinkClient.Listener {
         if (intent != null) {
             String action = intent.getAction();
             if (ACTION_STOP.equals(action)) {
-                pause(this);
+                // Avisar al PC (para que cierre también la pantalla) y después pausar.
+                LinkClient c = client;
+                if (c != null && c.isOpen()) {
+                    io.execute(() -> {
+                        c.sendDisconnect();
+                        main.post(() -> pause(this));
+                    });
+                } else {
+                    pause(this);
+                }
                 return START_NOT_STICKY;
             }
             if (ACTION_RECONNECT.equals(action) || intent.getBooleanExtra("kick", false)) {
