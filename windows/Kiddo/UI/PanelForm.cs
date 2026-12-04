@@ -57,6 +57,8 @@ namespace Kiddo.UI
         public event Action OpenFolderClicked;
         public event Action AppButtonClicked;
         public event Action UpdateClicked;
+        /// <summary>Se abrió el panel (para revisar actualizaciones, por ejemplo).</summary>
+        public event Action Opened;
         public event Action ChangeFolderClicked;
 
         private const string HelpText =
@@ -221,6 +223,8 @@ namespace Kiddo.UI
             PlaceNearClock();
             Show();
             Activate();
+            var h = Opened;
+            if (h != null) h();
         }
 
         public void HidePanel()
@@ -438,6 +442,9 @@ namespace Kiddo.UI
             ClientSize = new Size(width, y);
             ResumeLayout(false);
             Invalidate();
+            // Si el panel creció o se achicó (apareció o se fue un botón), volver a pegarlo
+            // al reloj; si no, la parte de abajo queda debajo de la barra de tareas.
+            if (Visible) PlaceNearClock();
         }
 
         /// <summary>Alto exacto de un texto que se parte en varias líneas dentro de un ancho.</summary>

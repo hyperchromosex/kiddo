@@ -49,6 +49,7 @@ namespace Kiddo
         private UpdateInfo _update;
         private bool _updating;
         private System.Windows.Forms.Timer _updateTimer;
+        private DateTime _lastUpdateCheck = DateTime.MinValue;
 
         public KiddoApp(IList<string> initialSend, bool justUpdated = false)
         {
@@ -112,6 +113,11 @@ namespace Kiddo
             };
             _panel.AppButtonClicked += InstallPhoneApp;
             _panel.UpdateClicked += InstallUpdate;
+            // Al abrir el panel, revisar si hay versión nueva (máximo cada 10 minutos).
+            _panel.Opened += () =>
+            {
+                if ((DateTime.UtcNow - _lastUpdateCheck).TotalMinutes >= 10) CheckForUpdate();
+            };
 
             // Buscar versiones nuevas: a los 5 s de abrir y luego cada 6 horas.
             _updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
@@ -292,9 +298,11 @@ namespace Kiddo
         private void CheckForUpdate()
         {
             if (_updating) return;
+            _lastUpdateCheck = DateTime.UtcNow;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 var info = Updater.Check();
+                Log.Info("Buscar actualización: " + (info == null ? "no hay versión nueva" : "disponible " + info.Tag));
                 _ui.Post(__ =>
                 {
                     if (_exiting || _updating) return;
