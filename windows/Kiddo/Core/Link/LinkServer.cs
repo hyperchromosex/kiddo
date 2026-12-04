@@ -139,6 +139,7 @@ namespace Kiddo.Core.Link
                 client.ReceiveTimeout = 75000; // el teléfono manda "ping" cada 25 s
                 client.SendTimeout = 20000;
                 client.NoDelay = true;
+                Log.Info("Enlace: intento de conexión desde " + remote);
                 var ssl = new SslStream(client.GetStream(), false);
                 ssl.AuthenticateAsServer(_cert, false, SslProtocols.Tls12, false);
                 var reader = new LineReader(ssl, MaxLine);

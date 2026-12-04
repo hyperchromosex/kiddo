@@ -59,6 +59,8 @@ public class LinkService extends Service implements LinkClient.Listener {
     static final int SEARCHING = 0, CONNECTED = 1, UNPAIRED = 2, PAUSED = 3;
     static volatile int state = SEARCHING;
     static volatile String connectedPc = "";
+    /** Último problema de conexión, para mostrarlo en la pantalla (diagnóstico). */
+    static volatile String lastError = "";
     private static volatile Runnable uiListener;
 
     static void setUiListener(Runnable r) { uiListener = r; }
@@ -219,6 +221,7 @@ public class LinkService extends Service implements LinkClient.Listener {
                 // No respondió ninguna IP conocida: escuchar el "faro" del PC un rato.
                 String host = listenForBeacon(8_000);
                 if (host != null) connected = tryHost(host);
+                else if (prefs.hosts().isEmpty()) lastError = "No conozco la IP del PC y no escuché su señal";
             }
 
             failures = connected ? 0 : Math.min(failures + 1, 6);
@@ -229,14 +232,21 @@ public class LinkService extends Service implements LinkClient.Listener {
     /** Conecta y atiende la conexión hasta que se corte. Devuelve true si llegó a conectarse. */
     private boolean tryHost(String host) {
         LinkClient c = new LinkClient(prefs, this, appVersion());
-        if (!c.connect(host, 2500)) return false;
+        if (!c.connect(host, 2500)) {
+            lastError = host + " → " + c.lastError;
+            Log.i(TAG, "No conectó a " + lastError);
+            notifyUi();
+            return false;
+        }
         client = c;
         clientHost = host;
         try {
             c.run(host);
         } catch (SecurityException e) {
+            lastError = host + " → el PC rechazó la conexión (empareja de nuevo)";
             Log.w(TAG, "Rechazado: " + e.getMessage());
         } catch (Exception e) {
+            lastError = host + " → se cortó: " + LinkClient.describe(e);
             Log.i(TAG, "Conexión terminada: " + e.getMessage());
         } finally {
             client = null;
@@ -298,8 +308,14 @@ public class LinkService extends Service implements LinkClient.Listener {
 
     // ------------------------------------------------------------------ LinkClient.Listener
 
+    private void notifyUi() {
+        Runnable r = uiListener;
+        if (r != null) main.post(r);
+    }
+
     @Override
     public void onConnected(String pcName, String host) {
+        lastError = "";
         prefs.setLastHost(host);
         setState(CONNECTED, pcName);
     }

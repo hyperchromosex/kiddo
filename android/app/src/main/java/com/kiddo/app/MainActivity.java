@@ -117,7 +117,9 @@ public class MainActivity extends Activity {
             showMessage("kiddo no está buscando tu PC. Vuelve a buscar solo cuando abras kiddo en el PC, " +
                     "o al tocar “Buscar mi PC”.");
         } else if (st == LinkService.SEARCHING) {
-            showMessage("El PC y el teléfono deben estar en el mismo Wi‑Fi, con kiddo abierto en el PC.");
+            String detail = LinkService.lastError;
+            showMessage("El PC y el teléfono deben estar en el mismo Wi‑Fi, con kiddo abierto en el PC." +
+                    (detail == null || detail.isEmpty() ? "" : "\n\nDetalle: " + detail));
         } else {
             showMessage(null);
         }

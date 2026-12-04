@@ -41,6 +41,8 @@ final class LinkClient {
     private volatile SSLSocket socket;
     private volatile OutputStream out;
     private volatile boolean closed;
+    /** Por qué falló el último intento de conexión (se muestra en la app para diagnosticar). */
+    volatile String lastError = "";
 
     LinkClient(Prefs prefs, Listener listener, String appVersion) {
         this.prefs = prefs;
@@ -62,6 +64,7 @@ final class LinkClient {
             out = s.getOutputStream();
             return true;
         } catch (Exception e) {
+            lastError = describe(e);
             close();
             return false;
         }
@@ -127,6 +130,12 @@ final class LinkClient {
         } finally {
             close();
         }
+    }
+
+    static String describe(Exception e) {
+        String m = e.getMessage();
+        String type = e.getClass().getSimpleName();
+        return m == null || m.isEmpty() ? type : type + ": " + m;
     }
 
     private static String readLine(BufferedReader in) throws IOException {

@@ -87,6 +87,8 @@ namespace Kiddo.Core.Transfer
                 catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt < 10)
                 {
                     Log.Info("Puerto ocupado, reintentando (" + attempt + ")");
+                    // Versiones anteriores dejaban el puerto en manos del servidor de adb: cerrarlo lo libera.
+                    if (attempt == 1 && AppPaths.ToolsPresent) Adb.KillServer();
                     System.Threading.Thread.Sleep(1500);
                 }
             }
