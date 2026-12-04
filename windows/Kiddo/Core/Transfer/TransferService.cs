@@ -112,7 +112,8 @@ namespace Kiddo.Core.Transfer
         private bool Approve(SenderInfo sender, int fileCount)
         {
             // La app kiddo emparejada manda su token como PIN: se acepta sin preguntar.
-            if (Kiddo.Core.Link.PhoneApp.TokenMatches(sender.Pin, _settings.LinkTokenHash)) return true;
+            if (Kiddo.Core.Link.PhoneApp.TokenMatches(sender.Pin, _settings.LinkTokenHash) ||
+                Kiddo.Core.Link.PhoneApp.TokenMatches(sender.Pin, _settings.PreviousLinkTokenHash)) return true;
 
             var key = TrustKey(sender);
             if (_settings.IsTrusted(key)) return true;

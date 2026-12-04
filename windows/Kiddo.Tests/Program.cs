@@ -33,6 +33,7 @@ namespace Kiddo.Tests
             Run("Rechazar teléfono desconocido", RejectFlow);
             Run("Token falso no puede subir archivos", BadTokenFlow);
             Run("PIN de la app kiddo", PinMatch);
+            Run("Cambio de token sin desconectar al teléfono", TokenTransition);
             Run("Detectar versión nueva en GitHub", UpdateParse);
             if (!PlainHttp)
             {
@@ -207,6 +208,20 @@ namespace Kiddo.Tests
             Assert(u != null && u.Tag == "v0.4.0" && u.ZipUrl == "https://x/k.zip" && u.Sha256 == "ABCD" && u.Size == 123, "debe encontrar el .zip de Windows");
             Assert(Updater.Parse(json, new Version(0, 4, 0, 0)) == null, "misma versión: nada que actualizar");
             Assert(Updater.Parse(json, new Version(0, 5, 0, 0)) == null, "versión más vieja: nada que actualizar");
+        }
+
+        private static void TokenTransition()
+        {
+            var st = new Settings
+            {
+                LinkTokenHash = Kiddo.Core.Link.PhoneApp.HashToken("nuevo"),
+                PreviousLinkTokenHash = Kiddo.Core.Link.PhoneApp.HashToken("viejo"),
+            };
+            Assert(Kiddo.Core.Link.PhoneApp.TokenValid("viejo", st), "el anterior vale mientras llega el nuevo");
+            Assert(Kiddo.Core.Link.PhoneApp.TokenValid("nuevo", st), "el nuevo vale");
+            Assert(st.PreviousLinkTokenHash == "", "al usar el nuevo, el anterior se borra");
+            Assert(!Kiddo.Core.Link.PhoneApp.TokenValid("viejo", st), "después el anterior ya no vale");
+            Assert(!Kiddo.Core.Link.PhoneApp.TokenValid("otro", st), "uno cualquiera no vale");
         }
 
         private static void PinMatch()

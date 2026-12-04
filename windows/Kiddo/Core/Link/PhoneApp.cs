@@ -105,38 +105,31 @@ namespace Kiddo.Core.Link
             Log.Info("Emparejar: IP del teléfono " + (phoneIp ?? "?") + ", IPs del PC " + hosts);
 
             var q = (Func<string, string>)PhoneSender.ShellQuote;
-            // -f 32 = FLAG_INCLUDE_STOPPED_PACKAGES: llega aunque la app esté recién instalada/detenida.
-            var cmd = "am broadcast -f 32 -a " + Package + ".PAIR -n " + Package + "/.PairReceiver" +
-                      " --es pc " + q(Environment.MachineName) +
-                      " --es hosts " + q(hosts) +
-                      " --ei port " + linkPort +
-                      " --ei sendPort " + sendPort +
-                      " --es fp " + q(pcFingerprint) +
-                      " --es token " + q(token);
+            var extras = " --es pc " + q(Environment.MachineName) +
+                         " --es hosts " + q(hosts) +
+                         " --ei port " + linkPort +
+                         " --ei sendPort " + sendPort +
+                         " --es fp " + q(pcFingerprint) +
+                         " --es token " + q(token);
 
-            bool delivered = false;
-            for (int attempt = 1; attempt <= 3 && !delivered; attempt++)
+            // 1) Pantalla invisible de emparejamiento: Android la abre al instante.
+            var start = Adb.Shell(serial, "am start -W -n " + Package + "/.PairActivity" + extras, 20000);
+            var answer = start.AllText.Replace("\r", " ").Replace("\n", " ");
+            Log.Info("Emparejar (pantalla): " + answer);
+            bool delivered = answer.Contains("Status: ok") || answer.Contains("Complete");
+
+            // 2) Apps de versiones anteriores (sin esa pantalla): broadcast en la cola rápida.
+            //    0x10000020 = FLAG_RECEIVER_FOREGROUND | FLAG_INCLUDE_STOPPED_PACKAGES.
+            if (!delivered)
             {
-                if (attempt > 1)
-                {
-                    // Abrir la app primero la "despierta" y luego reintentar.
-                    Adb.Shell(serial, "am start -n " + Package + "/.MainActivity", 10000);
-                    System.Threading.Thread.Sleep(2000);
-                }
-                var pair = Adb.Shell(serial, cmd, 15000);
-                var answer = pair.AllText.Replace("\r", " ").Replace("\n", " ");
-                Log.Info("Emparejar, intento " + attempt + ": " + answer);
-                // PairReceiver responde result=1 cuando guardó los datos (y 0 si los rechazó).
-                // Si la respuesta no trae el resultado (algunas versiones de Android), se da por
-                // entregado: si no llegó, el PC lo nota cuando la app intente conectarse y reempareja.
-                delivered = answer.Contains("result=1") || !answer.Contains("result=");
+                var pair = Adb.Shell(serial, "am broadcast -f 0x10000020 -a " + Package + ".PAIR -n " + Package + "/.PairReceiver" + extras, 20000);
+                answer = pair.AllText.Replace("\r", " ").Replace("\n", " ");
+                Log.Info("Emparejar (broadcast): " + answer);
+                delivered = answer.Contains("result=1");
             }
             if (!delivered) return "El teléfono no recibió los datos de emparejamiento. Abre la app kiddo en el teléfono e intenta de nuevo.";
 
             saveTokenHash(HashToken(token));
-
-            // Abrir la app para que arranque su conexión (y para que veas que quedó lista).
-            Adb.Shell(serial, "am start -n " + Package + "/.MainActivity", 10000);
             Log.Info("App del teléfono emparejada");
             return null;
         }
@@ -144,7 +137,7 @@ namespace Kiddo.Core.Link
         /// <summary>Le avisa a la app del teléfono (en pausa) que kiddo se abrió en el PC.</summary>
         public static void Wake(string serial)
         {
-            Adb.Shell(serial, "am broadcast -a " + Package + ".WAKE -n " + Package + "/.PairReceiver", 10000);
+            Adb.Shell(serial, "am broadcast -f 0x10000020 -a " + Package + ".WAKE -n " + Package + "/.PairReceiver", 10000);
         }
 
         private static string PhoneIp(string serial)
@@ -170,6 +163,24 @@ namespace Kiddo.Core.Link
         {
             using (var sha = SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(token ?? ""))).Replace("-", "").ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// ¿El token vale? Se acepta el actual y, mientras el teléfono recibe el nuevo, también el
+        /// anterior (así cambiar de token nunca deja al teléfono desconectado).
+        /// </summary>
+        public static bool TokenValid(string token, Settings settings)
+        {
+            if (TokenMatches(token, settings.LinkTokenHash))
+            {
+                if (!string.IsNullOrEmpty(settings.PreviousLinkTokenHash))
+                {
+                    settings.PreviousLinkTokenHash = "";
+                    settings.Save();
+                }
+                return true;
+            }
+            return TokenMatches(token, settings.PreviousLinkTokenHash);
         }
 
         /// <summary>Compara en tiempo constante (para no filtrar pistas del token).</summary>

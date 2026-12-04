@@ -18,23 +18,7 @@ public class PairReceiver extends BroadcastReceiver {
             setResultCode(1);
             return;
         }
-        String fp = intent.getStringExtra("fp");
-        String token = intent.getStringExtra("token");
-        if (fp == null || token == null || fp.length() != 64 || token.length() < 32) {
-            Log.w("kiddo", "Emparejamiento incompleto");
-            setResultCode(0);
-            return;
-        }
-        new Prefs(context).savePairing(
-                nz(intent.getStringExtra("pc")),
-                nz(intent.getStringExtra("hosts")),
-                intent.getIntExtra("port", 53318),
-                intent.getIntExtra("sendPort", 53317),
-                fp,
-                token);
-        Log.i("kiddo", "Emparejado con " + intent.getStringExtra("pc"));
-        setResultCode(1);
-        LinkService.reconnect(context);
+        setResultCode(Pairing.apply(context, intent) ? 1 : 0);
     }
 
     private static String nz(String s) {

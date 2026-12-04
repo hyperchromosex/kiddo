@@ -53,6 +53,15 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Emparejar (pantalla invisible, inmediata): solo la puede abrir adb (permiso DUMP) -->
+        <activity
+            android:name=".PairActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:permission="android.permission.DUMP"
+            android:theme="@style/Kiddo.Invisible" />
+
         <!-- Emparejar: solo lo puede llamar adb (el permiso DUMP lo tiene únicamente el usuario "shell") -->
         <receiver
             android:name=".PairReceiver"

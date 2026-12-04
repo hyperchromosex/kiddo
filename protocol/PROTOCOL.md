@@ -8,17 +8,20 @@ El PC ya está conectado al teléfono por adb (cable o Wi‑Fi), y adb solo func
 "Permitir" en el teléfono. kiddo aprovecha ese canal de confianza:
 
 1. El PC instala la app: `adb install -r -g kiddo.apk`.
-2. El PC genera un token aleatorio (32 bytes) y se lo entrega a la app:
+2. El PC genera un token aleatorio (32 bytes) y se lo entrega a la app abriendo una pantalla
+   invisible (inmediato; los broadcasts pueden quedar minutos en cola tras instalar una app):
 
    ```
-   am broadcast -a com.kiddo.app.PAIR -n com.kiddo.app/.PairReceiver \
+   am start -W -n com.kiddo.app/.PairActivity \
      --es pc '<nombre del PC>' --es hosts '<ip1>,<ip2>' --ei port 53318 \
      --ei sendPort 53317 --es fp '<sha256 del certificado del PC>' --es token '<token>'
    ```
 
-   El receptor exige el permiso `android.permission.DUMP`, que solo tiene el usuario `shell`
-   (adb). Ninguna otra app del teléfono puede emparejarlo con otro PC.
-3. El PC guarda solo el SHA‑256 del token.
+   (Respaldo para apps viejas: `am broadcast -f 0x10000020 -a com.kiddo.app.PAIR -n com.kiddo.app/.PairReceiver ...`.)
+   La pantalla y el receptor exigen el permiso `android.permission.DUMP`, que solo tiene el
+   usuario `shell` (adb). Ninguna otra app del teléfono puede emparejarlo con otro PC.
+3. El PC guarda solo el SHA‑256 del token. El token anterior sigue valiendo hasta que el
+   teléfono se conecte con el nuevo, para que cambiar de token nunca lo deje desconectado.
 
 ## 2. Encontrarse en la red
 

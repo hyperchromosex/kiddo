@@ -40,6 +40,9 @@ namespace Kiddo.Core
         /// <summary>Huella (SHA‑256) del token que comparte la app kiddo del teléfono.</summary>
         public string LinkTokenHash { get; set; } = "";
 
+        /// <summary>Token anterior: sigue valiendo hasta que el teléfono use el nuevo.</summary>
+        public string PreviousLinkTokenHash { get; set; } = "";
+
         /// <summary>Teléfonos aprobados para enviar archivos sin preguntar (huellas).</summary>
         private readonly HashSet<string> _trusted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -73,6 +76,7 @@ namespace Kiddo.Core
                 if (map.TryGetValue("TrayPinned", out v)) s.TrayPinned = v == "1";
                 if (map.TryGetValue("ReceiveFolder", out v) && v.Length > 0) s.ReceiveFolder = v;
                 if (map.TryGetValue("LinkTokenHash", out v)) s.LinkTokenHash = v;
+                if (map.TryGetValue("PreviousLinkTokenHash", out v)) s.PreviousLinkTokenHash = v;
                 if (map.TryGetValue("TrustedSenders", out v))
                     foreach (var k in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) s._trusted.Add(k.Trim());
             }
@@ -106,6 +110,7 @@ namespace Kiddo.Core
                 sb.AppendLine("TrayPinned=" + (TrayPinned ? "1" : "0"));
                 sb.AppendLine("ReceiveFolder=" + ReceiveFolder);
                 sb.AppendLine("LinkTokenHash=" + LinkTokenHash);
+                sb.AppendLine("PreviousLinkTokenHash=" + PreviousLinkTokenHash);
                 lock (_trusted) sb.AppendLine("TrustedSenders=" + string.Join(";", _trusted));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }

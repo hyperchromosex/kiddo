@@ -176,7 +176,7 @@ namespace Kiddo
             try
             {
                 var link = new LinkServer(_transfer.Certificate, _transfer.Fingerprint,
-                    token => PhoneApp.TokenMatches(token, _settings.LinkTokenHash));
+                    token => PhoneApp.TokenValid(token, _settings));
                 link.Connected += name => _ui.Post(_ =>
                 {
                     _appLinked = true;
@@ -276,12 +276,11 @@ namespace Kiddo
                 {
                     error = PhoneApp.InstallAndPair(serial, _transfer.Fingerprint, _link.Port, _transfer.Port, hash =>
                     {
+                        // El token anterior sigue valiendo hasta que el teléfono se conecte con el nuevo.
+                        if (!string.IsNullOrEmpty(_settings.LinkTokenHash) && _settings.LinkTokenHash != hash)
+                            _settings.PreviousLinkTokenHash = _settings.LinkTokenHash;
                         _settings.LinkTokenHash = hash;
                         _settings.Save();
-                        // Cortar cualquier conexión con el token viejo: solo vale la que llegue con el nuevo.
-                        _link.DropCurrent();
-                        // El teléfono puede haber intentado con el nuevo un instante antes: que reintente ya.
-                        try { Adb.Shell(serial, "am broadcast -f 32 -a " + PhoneApp.Package + ".WAKE -n " + PhoneApp.Package + "/.PairReceiver", 8000); } catch { }
                     });
                 }
                 catch (Exception ex)
