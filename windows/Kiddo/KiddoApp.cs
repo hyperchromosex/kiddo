@@ -44,6 +44,7 @@ namespace Kiddo
         private string _appCheckedSerial;
         private bool _appBusy;
         private bool _appErrorShown;
+        private DateTime _lastAutoPair = DateTime.MinValue;
 
         private readonly bool _justUpdated;
         private UpdateInfo _update;
@@ -185,6 +186,8 @@ namespace Kiddo
                 }, null);
                 link.Disconnected += () => _ui.Post(_ => { _appLinked = false; RefreshAppUi(); }, null);
                 link.ClipReceived += text => _ui.Post(_ => { if (!_exiting) _clip.SetFromPhone(text); }, null);
+                // La app del teléfono tiene un token viejo: volver a emparejar solo (por adb, que es seguro).
+                link.Denied += () => _ui.Post(_ => OnLinkDenied(), null);
                 TransferService.StartWithRetry(() => link.Start());
                 _link = link;
             }
@@ -194,6 +197,18 @@ namespace Kiddo
                 _ui.Post(_ => _phone.ShowMessage(
                     "La conexión con la app del teléfono no arrancó (puerto 53318 ocupado). Cierra kiddo y vuelve a abrirlo.", true), null);
             }
+        }
+
+        private void OnLinkDenied()
+        {
+            if (_exiting || _appBusy || _appLinked) return;
+            _appStatus = AppStatus.NeedsPairing;
+            RefreshAppUi();
+            if (!_phone.Current.Connected) return; // sin adb no se puede; queda el botón para cuando conecte
+            if ((DateTime.UtcNow - _lastAutoPair).TotalMinutes < 2) return;
+            _lastAutoPair = DateTime.UtcNow;
+            Log.Info("La app del teléfono tiene un emparejamiento viejo: emparejando de nuevo");
+            InstallPhoneApp();
         }
 
         /// <summary>Revisa (en segundo plano) si la app del teléfono está instalada y al día.</summary>
@@ -254,7 +269,6 @@ namespace Kiddo
             _phone.ShowMessage(_appStatus == AppStatus.NeedsPairing ? "Emparejando…" : "Instalando la app en el teléfono…", false);
 
             var serial = snap.Serial;
-            _link.DropCurrent();
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string error;
@@ -266,6 +280,8 @@ namespace Kiddo
                         _settings.Save();
                         // Cortar cualquier conexión con el token viejo: solo vale la que llegue con el nuevo.
                         _link.DropCurrent();
+                        // El teléfono puede haber intentado con el nuevo un instante antes: que reintente ya.
+                        try { Adb.Shell(serial, "am broadcast -f 32 -a " + PhoneApp.Package + ".WAKE -n " + PhoneApp.Package + "/.PairReceiver", 8000); } catch { }
                     });
                 }
                 catch (Exception ex)

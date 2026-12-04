@@ -14,7 +14,7 @@ public class PairReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         // El PC abrió kiddo: volver a buscarlo.
         if ("com.kiddo.app.WAKE".equals(intent.getAction())) {
-            if (new Prefs(context).isPaired()) LinkService.resume(context);
+            if (new Prefs(context).isPaired()) LinkService.reconnect(context);
             setResultCode(1);
             return;
         }

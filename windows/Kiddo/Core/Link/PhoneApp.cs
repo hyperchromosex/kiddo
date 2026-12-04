@@ -90,11 +90,11 @@ namespace Kiddo.Core.Link
                 Log.Info("App kiddo " + BundledVersion + " instalada en el teléfono");
             }
 
-            // Token nuevo: el PC guarda solo su huella.
+            // Token nuevo. Solo se guarda en el PC cuando el teléfono confirma que lo recibió:
+            // si la entrega falla, el emparejamiento anterior sigue valiendo.
             var tokenBytes = new byte[32];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(tokenBytes);
             var token = BitConverter.ToString(tokenBytes).Replace("-", "").ToLowerInvariant();
-            saveTokenHash(HashToken(token));
 
             // IPs del PC, primero las de la misma red que el teléfono (así no pierde tiempo
             // probando adaptadores virtuales como Hyper-V, WSL o VPN).
@@ -103,17 +103,37 @@ namespace Kiddo.Core.Link
                 .Select(a => a.ToString())
                 .OrderByDescending(ip => SharedPrefix(ip, phoneIp)));
             Log.Info("Emparejar: IP del teléfono " + (phoneIp ?? "?") + ", IPs del PC " + hosts);
+
             var q = (Func<string, string>)PhoneSender.ShellQuote;
-            var cmd = "am broadcast -a " + Package + ".PAIR -n " + Package + "/.PairReceiver" +
+            // -f 32 = FLAG_INCLUDE_STOPPED_PACKAGES: llega aunque la app esté recién instalada/detenida.
+            var cmd = "am broadcast -f 32 -a " + Package + ".PAIR -n " + Package + "/.PairReceiver" +
                       " --es pc " + q(Environment.MachineName) +
                       " --es hosts " + q(hosts) +
                       " --ei port " + linkPort +
                       " --ei sendPort " + sendPort +
                       " --es fp " + q(pcFingerprint) +
                       " --es token " + q(token);
-            var pair = Adb.Shell(serial, cmd, 15000);
-            Log.Info("Emparejar (respuesta del teléfono): " + pair.AllText.Replace("\r", " ").Replace("\n", " "));
-            // El éxito real se confirma cuando la app se conecta con el token nuevo (lo revisa KiddoApp).
+
+            bool delivered = false;
+            for (int attempt = 1; attempt <= 3 && !delivered; attempt++)
+            {
+                if (attempt > 1)
+                {
+                    // Abrir la app primero la "despierta" y luego reintentar.
+                    Adb.Shell(serial, "am start -n " + Package + "/.MainActivity", 10000);
+                    System.Threading.Thread.Sleep(2000);
+                }
+                var pair = Adb.Shell(serial, cmd, 15000);
+                var answer = pair.AllText.Replace("\r", " ").Replace("\n", " ");
+                Log.Info("Emparejar, intento " + attempt + ": " + answer);
+                // PairReceiver responde result=1 cuando guardó los datos (y 0 si los rechazó).
+                // Si la respuesta no trae el resultado (algunas versiones de Android), se da por
+                // entregado: si no llegó, el PC lo nota cuando la app intente conectarse y reempareja.
+                delivered = answer.Contains("result=1") || !answer.Contains("result=");
+            }
+            if (!delivered) return "El teléfono no recibió los datos de emparejamiento. Abre la app kiddo en el teléfono e intenta de nuevo.";
+
+            saveTokenHash(HashToken(token));
 
             // Abrir la app para que arranque su conexión (y para que veas que quedó lista).
             Adb.Shell(serial, "am start -n " + Package + "/.MainActivity", 10000);

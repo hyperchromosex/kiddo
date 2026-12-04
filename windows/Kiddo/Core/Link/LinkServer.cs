@@ -36,6 +36,8 @@ namespace Kiddo.Core.Link
         public event Action Disconnected;
         /// <summary>El teléfono copió un texto.</summary>
         public event Action<string> ClipReceived;
+        /// <summary>La app del teléfono intentó conectarse con un token que ya no vale.</summary>
+        public event Action Denied;
 
         public int Port { get; private set; }
 
@@ -150,6 +152,8 @@ namespace Kiddo.Core.Link
                 {
                     Log.Info("Enlace rechazado desde " + remote + " (token inválido)");
                     WriteRaw(ssl, new Dictionary<string, object> { { "t", "denied" } });
+                    var hd = Denied;
+                    if (hd != null) hd();
                     return;
                 }
 

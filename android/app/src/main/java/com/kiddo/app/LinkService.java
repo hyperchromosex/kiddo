@@ -121,6 +121,7 @@ public class LinkService extends Service implements LinkClient.Listener {
     private ClipboardManager clipboard;
     private String lastRemoteClip;
     private ConnectivityManager.NetworkCallback networkCallback;
+    private volatile boolean denied;
 
     @Override
     public void onCreate() {
@@ -159,7 +160,7 @@ public class LinkService extends Service implements LinkClient.Listener {
                 pause(this);
                 return START_NOT_STICKY;
             }
-            if (ACTION_RECONNECT.equals(action)) {
+            if (ACTION_RECONNECT.equals(action) || intent.getBooleanExtra("kick", false)) {
                 // Datos de emparejamiento nuevos: soltar la conexión vieja y buscar ya mismo.
                 LinkClient c = client;
                 if (c != null) c.close();
@@ -225,7 +226,10 @@ public class LinkService extends Service implements LinkClient.Listener {
             }
 
             failures = connected ? 0 : Math.min(failures + 1, 6);
-            if (running) sleep(connected ? 1000 : 2000L * failures);
+            // Si el PC rechazó el token, esperar más (el PC reempareja solo por adb).
+            long wait = denied ? 10_000 : connected ? 1000 : 2000L * failures;
+            denied = false;
+            if (running) sleep(wait);
         }
     }
 
@@ -243,7 +247,8 @@ public class LinkService extends Service implements LinkClient.Listener {
         try {
             c.run(host);
         } catch (SecurityException e) {
-            lastError = host + " → el PC rechazó la conexión (empareja de nuevo)";
+            denied = true;
+            lastError = host + " → el PC no reconoce este emparejamiento; se arregla solo al conectar el teléfono por Wi‑Fi o cable con kiddo abierto";
             Log.w(TAG, "Rechazado: " + e.getMessage());
         } catch (Exception e) {
             lastError = host + " → se cortó: " + LinkClient.describe(e);
