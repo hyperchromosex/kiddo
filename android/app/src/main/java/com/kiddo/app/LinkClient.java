@@ -30,6 +30,8 @@ final class LinkClient {
         void onFiles(List<String> paths);
         /** kiddo se cerró en el PC. */
         void onBye();
+        /** El PC ofrece archivos para descargar (envío PC → teléfono). */
+        void onOffer(String host, JSONObject offer);
     }
 
     private static final int PING_EVERY_MS = 25_000;
@@ -120,6 +122,9 @@ final class LinkClient {
                         if (arr != null) for (int i = 0; i < arr.length(); i++) paths.add(arr.getString(i));
                         if (!paths.isEmpty()) listener.onFiles(paths);
                         break;
+                    case "offer":
+                        listener.onOffer(host, msg);
+                        break;
                     case "bye":
                         listener.onBye();
                         return;
@@ -148,6 +153,16 @@ final class LinkClient {
     void sendDisconnect() {
         try {
             send(new JSONObject().put("t", "disconnect"));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Le cuenta al PC cómo terminó un envío suyo. */
+    void sendOfferDone(String id, int ok, int failed, String error) {
+        try {
+            JSONObject m = new JSONObject().put("t", "offer-done").put("id", id).put("ok", ok).put("failed", failed);
+            if (error != null) m.put("error", error);
+            send(m);
         } catch (Exception ignored) {
         }
     }

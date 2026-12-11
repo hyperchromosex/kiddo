@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -36,6 +36,10 @@ namespace Kiddo.Core.Transfer
     {
         public const int DefaultPort = 53317;
         private const string Api = "/api/localsend/v2/";
+        private const string DownloadPath = "/kiddo/v1/download";
+        /// <summary>Conexiones atendidas a la vez como máximo (para que nadie en la red pueda saturar el PC).</summary>
+        private const int MaxConnections = 16;
+        private int _active;
         private static readonly TimeSpan SessionIdle = TimeSpan.FromMinutes(2);
 
         private readonly X509Certificate2 _cert;
@@ -48,6 +52,12 @@ namespace Kiddo.Core.Transfer
 
         /// <summary>Pregunta si se aceptan archivos de alguien (puede bloquear mientras el usuario decide).</summary>
         public Func<SenderInfo, int, bool> ApproveSender = (s, n) => false;
+
+        /// <summary>Archivos que el PC ofrece a la app kiddo (envíos PC → teléfono). Null = no se ofrece nada.</summary>
+        public OfferStore Offers;
+
+        /// <summary>Se terminó de entregar un archivo ofrecido.</summary>
+        public event Action<OfferFile> OfferServed;
 
         /// <summary>Carpeta donde se guardan los archivos recibidos.</summary>
         public Func<string> ReceiveFolder = () => Path.GetTempPath();
@@ -103,7 +113,17 @@ namespace Kiddo.Core.Transfer
                 try { client = _listener.AcceptTcpClient(); }
                 catch { if (_stopping) return; Thread.Sleep(200); continue; }
                 Native.NoInherit(client.Client);
-                ThreadPool.QueueUserWorkItem(_ => Handle(client));
+                if (Interlocked.Increment(ref _active) > MaxConnections)
+                {
+                    Interlocked.Decrement(ref _active);
+                    try { client.Close(); } catch { }
+                    continue;
+                }
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { Handle(client); }
+                    finally { Interlocked.Decrement(ref _active); }
+                });
             }
         }
 
@@ -114,7 +134,8 @@ namespace Kiddo.Core.Transfer
                 var remote = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
                 try
                 {
-                    client.ReceiveTimeout = 60000;
+                    // El saludo cifrado y los encabezados deben llegar rápido; después hay más paciencia.
+                    client.ReceiveTimeout = 15000;
                     client.SendTimeout = 60000;
                     Stream stream = client.GetStream();
                     SslStream ssl = null;
@@ -127,6 +148,7 @@ namespace Kiddo.Core.Transfer
                     using (ssl)
                     {
                         var req = MiniHttp.ReadRequest(stream, remote);
+                        client.ReceiveTimeout = 60000;
                         if (req != null)
                         {
                             Route(req, stream);
@@ -156,6 +178,11 @@ namespace Kiddo.Core.Transfer
 
         private void Route(HttpRequest req, Stream stream)
         {
+            if (req.Path == DownloadPath)
+            {
+                ServeOffered(req, stream);
+                return;
+            }
             if (!req.Path.StartsWith(Api, StringComparison.Ordinal))
             {
                 MiniHttp.WriteEmpty(stream, 404);
@@ -189,6 +216,26 @@ namespace Kiddo.Core.Transfer
                     MiniHttp.WriteEmpty(stream, 404);
                     return;
             }
+        }
+
+        /// <summary>La app kiddo descarga un archivo que el PC le ofreció (con la clave de ese archivo).</summary>
+        private void ServeOffered(HttpRequest req, Stream stream)
+        {
+            var store = Offers;
+            var file = store == null ? null : store.Find(req.Q("offer"), req.Q("file"), req.Q("token"));
+            if (file == null)
+            {
+                MiniHttp.WriteEmpty(stream, 403);
+                return;
+            }
+            if (!File.Exists(file.LocalPath))
+            {
+                MiniHttp.WriteEmpty(stream, 404);
+                return;
+            }
+            MiniHttp.WriteFile(stream, file.LocalPath);
+            var h = OfferServed;
+            if (h != null) h(file);
         }
 
         private void PrepareUpload(HttpRequest req, Stream stream)
@@ -327,8 +374,21 @@ namespace Kiddo.Core.Transfer
         {
             var target = SafeTargetPath(folder, file.FileName);
             Directory.CreateDirectory(Path.GetDirectoryName(target));
-            var part = target + ".kiddo-part";
+            var part = target + "." + NewToken().Substring(0, 8) + ".kiddo-part";
+            try
+            {
+                return SaveBodyCore(body, target, part, file, touch);
+            }
+            catch
+            {
+                // Envío cortado o dañado: no dejar restos en la carpeta.
+                try { if (File.Exists(part)) File.Delete(part); } catch { }
+                throw;
+            }
+        }
 
+        private static string SaveBodyCore(Stream body, string target, string part, IncomingFile file, Action touch)
+        {
             using (var sha = SHA256.Create())
             {
                 using (var output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
@@ -342,6 +402,8 @@ namespace Kiddo.Core.Transfer
                         output.Write(buffer, 0, n);
                         sha.TransformBlock(buffer, 0, n, null, 0);
                         total += n;
+                        // No aceptar más de lo anunciado (así nadie puede llenar el disco con un "archivo" sin fin).
+                        if (file.Size > 0 && total > file.Size) throw new InvalidDataException("El archivo es más grande de lo anunciado");
                         if ((DateTime.UtcNow - lastTouch).TotalSeconds > 5) { touch(); lastTouch = DateTime.UtcNow; }
                     }
                     sha.TransformFinalBlock(new byte[0], 0, 0);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Kiddo.Core;
@@ -44,7 +44,7 @@ namespace Kiddo.UI
             {
                 try
                 {
-                    if (Clipboard.ContainsText())
+                    if (Clipboard.ContainsText() && !IsPrivate())
                     {
                         var text = Clipboard.GetText();
                         if (text == _ignoreText) { _ignoreText = null; }
@@ -61,6 +61,32 @@ namespace Kiddo.UI
                 }
             }
             base.WndProc(ref m);
+        }
+
+        /// <summary>
+        /// Los gestores de contraseñas (Bitwarden, KeePass, 1Password…) marcan lo que copian para que
+        /// nadie lo sincronice ni lo guarde en el historial. kiddo respeta esa marca.
+        /// </summary>
+        private static bool IsPrivate()
+        {
+            try
+            {
+                var data = Clipboard.GetDataObject();
+                if (data == null) return false;
+                if (data.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing") ||
+                    data.GetDataPresent("Clipboard Viewer Ignore")) return true;
+                foreach (var flag in new[] { "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard" })
+                {
+                    if (!data.GetDataPresent(flag)) continue;
+                    var stream = data.GetData(flag) as System.IO.Stream;
+                    if (stream == null) return true; // marcado pero ilegible: por las dudas, no se envía
+                    var b = new byte[4];
+                    stream.Position = 0;
+                    if (stream.Read(b, 0, 4) == 4 && BitConverter.ToInt32(b, 0) == 0) return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         public void Dispose()

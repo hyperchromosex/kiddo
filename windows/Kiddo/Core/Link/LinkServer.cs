@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -40,6 +40,12 @@ namespace Kiddo.Core.Link
         public event Action Denied;
         /// <summary>El usuario tocó "Desconectar" en el teléfono: cerrar todo, pantalla incluida.</summary>
         public event Action DisconnectRequested;
+        /// <summary>La app terminó de descargar un envío del PC: (id del envío, recibidos, fallidos, error).</summary>
+        public event Action<string, int, int, string> OfferDone;
+
+        /// <summary>Conexiones sin saludar todavía, como máximo (para que nadie sature el PC).</summary>
+        private const int MaxPending = 8;
+        private int _pending;
 
         public int Port { get; private set; }
 
@@ -53,11 +59,22 @@ namespace Kiddo.Core.Link
         public bool IsConnected { get { lock (_lock) return _current != null; } }
         public string PhoneName { get { lock (_lock) return _current != null ? _current.Name : null; } }
 
+        /// <summary>La app conectada sabe descargar envíos del PC (desde la versión 0.5.0).</summary>
+        public bool SupportsOffers
+        {
+            get
+            {
+                Version v;
+                lock (_lock) return _current != null && Version.TryParse(_current.AppVersion, out v) && v >= new Version(0, 5, 0);
+            }
+        }
+
         private sealed class Session
         {
             public TcpClient Client;
             public Stream Stream;
             public string Name = "";
+            public string AppVersion = "";
             public readonly object WriteLock = new object();
         }
 
@@ -119,6 +136,15 @@ namespace Kiddo.Core.Link
         public void SendFiles(IList<string> phonePaths) =>
             Send(new Dictionary<string, object> { { "t", "files" }, { "paths", phonePaths } });
 
+        /// <summary>Le ofrece archivos a la app: ella los descarga del PC (puerto de recepción) con la clave de cada uno.</summary>
+        public bool SendOffer(Transfer.Offer offer, int downloadPort)
+        {
+            var files = new List<object>();
+            foreach (var f in offer.Files)
+                files.Add(new Dictionary<string, object> { { "id", f.Id }, { "name", f.Name }, { "size", f.Size }, { "token", f.Token } });
+            return Send(new Dictionary<string, object> { { "t", "offer" }, { "id", offer.Id }, { "port", downloadPort }, { "files", files } });
+        }
+
         // ------------------------------------------------------------------ conexiones
 
         private void AcceptLoop()
@@ -129,6 +155,12 @@ namespace Kiddo.Core.Link
                 try { client = _listener.AcceptTcpClient(); }
                 catch { if (_stopping) return; Thread.Sleep(200); continue; }
                 Native.NoInherit(client.Client);
+                if (Interlocked.Increment(ref _pending) > MaxPending)
+                {
+                    Interlocked.Decrement(ref _pending);
+                    try { client.Close(); } catch { }
+                    continue;
+                }
                 var t = new Thread(() => Handle(client)) { IsBackground = true, Name = "kiddo-link-session" };
                 t.Start();
             }
@@ -138,9 +170,10 @@ namespace Kiddo.Core.Link
         {
             var remote = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
             Session session = null;
+            bool pending = true;
             try
             {
-                client.ReceiveTimeout = 75000; // el teléfono manda "ping" cada 25 s
+                client.ReceiveTimeout = 10000; // saludo: debe llegar rápido
                 client.SendTimeout = 20000;
                 client.NoDelay = true;
                 Log.Info("Enlace: intento de conexión desde " + remote);
@@ -150,6 +183,8 @@ namespace Kiddo.Core.Link
 
                 // 1) Saludo con el token del emparejamiento.
                 var hello = Json.Read(reader.ReadLine(64 * 1024) ?? "");
+                Interlocked.Decrement(ref _pending);
+                pending = false;
                 if (Json.Str(hello, "t") != "hello" || !_checkToken(Json.Str(hello, "token") ?? ""))
                 {
                     Log.Info("Enlace rechazado desde " + remote + " (token inválido)");
@@ -159,7 +194,14 @@ namespace Kiddo.Core.Link
                     return;
                 }
 
-                session = new Session { Client = client, Stream = ssl, Name = Json.Str(hello, "name") ?? "teléfono" };
+                client.ReceiveTimeout = 75000; // el teléfono manda "ping" cada 25 s
+                session = new Session
+                {
+                    Client = client,
+                    Stream = ssl,
+                    Name = Json.Str(hello, "name") ?? "teléfono",
+                    AppVersion = Json.Str(hello, "app") ?? "",
+                };
                 Session previous;
                 lock (_lock) { previous = _current; _current = session; }
                 if (previous != null) Close(previous);
@@ -184,6 +226,11 @@ namespace Kiddo.Core.Link
                             var hdis = DisconnectRequested;
                             if (hdis != null) hdis();
                             break;
+                        case "offer-done":
+                            var hod = OfferDone;
+                            if (hod != null)
+                                hod(Json.Str(msg, "id") ?? "", (int)Json.Long(msg, "ok"), (int)Json.Long(msg, "failed"), Json.Str(msg, "error"));
+                            break;
                         case "clip":
                             var text = Json.Str(msg, "text");
                             var h = ClipReceived;
@@ -198,6 +245,7 @@ namespace Kiddo.Core.Link
             }
             finally
             {
+                if (pending) Interlocked.Decrement(ref _pending);
                 if (session != null) Drop(session);
                 try { client.Close(); } catch { }
             }

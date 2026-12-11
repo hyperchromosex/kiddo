@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -35,6 +35,9 @@ namespace Kiddo.Tests
             Run("PIN de la app kiddo", PinMatch);
             Run("Cambio de token sin desconectar al teléfono", TokenTransition);
             Run("Detectar versión nueva en GitHub", UpdateParse);
+            Run("Enviar al teléfono por la app: descarga con clave", OfferDownload);
+            Run("Enviar una carpeta por la app: nombres con subcarpetas", OfferFolder);
+            Run("Archivo más grande de lo anunciado se rechaza y no deja restos", OversizeUpload);
             if (!PlainHttp)
             {
                 Run("Enlace con la app: saludo y portapapeles", LinkFlow);
@@ -208,6 +211,87 @@ namespace Kiddo.Tests
             Assert(u != null && u.Tag == "v0.4.0" && u.ZipUrl == "https://x/k.zip" && u.Sha256 == "ABCD" && u.Size == 123, "debe encontrar el .zip de Windows");
             Assert(Updater.Parse(json, new Version(0, 4, 0, 0)) == null, "misma versión: nada que actualizar");
             Assert(Updater.Parse(json, new Version(0, 5, 0, 0)) == null, "versión más vieja: nada que actualizar");
+        }
+
+        private static Response Get(int port, string pathAndQuery, out byte[] bytes)
+        {
+            bytes = null;
+            var req = (HttpWebRequest)WebRequest.Create((PlainHttp ? "http" : "https") + "://127.0.0.1:" + port + pathAndQuery);
+            req.Timeout = 15000;
+            req.ServerCertificateValidationCallback = (s, c, ch, e) => true;
+            try
+            {
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var ms = new MemoryStream())
+                {
+                    resp.GetResponseStream().CopyTo(ms);
+                    bytes = ms.ToArray();
+                    return new Response { Status = (int)resp.StatusCode };
+                }
+            }
+            catch (WebException ex) when (ex.Response is HttpWebResponse)
+            {
+                using (var resp = (HttpWebResponse)ex.Response) return new Response { Status = (int)resp.StatusCode };
+            }
+        }
+
+        private static void OfferDownload()
+        {
+            var folder = NewTempFolder();
+            var path = Path.Combine(folder, "foto.jpg");
+            var content = new byte[300000];
+            new Random(7).NextBytes(content);
+            File.WriteAllBytes(path, content);
+
+            var store = new OfferStore();
+            var offer = store.Create(new[] { path }, TimeSpan.FromMinutes(5));
+            Assert(offer != null && offer.Files.Count == 1 && offer.Files[0].Name == "foto.jpg" && offer.Files[0].Size == content.Length, "oferta");
+            var f = offer.Files[0];
+            OfferFile served = null;
+            using (var server = StartServer(NewTempFolder(), false))
+            {
+                server.Offers = store;
+                server.OfferServed += x => served = x;
+                byte[] got;
+                var ok = Get(server.Port, "/kiddo/v1/download?offer=" + offer.Id + "&file=" + f.Id + "&token=" + f.Token, out got);
+                Assert(ok.Status == 200 && got != null && Convert.ToBase64String(got) == Convert.ToBase64String(content), "descarga correcta: " + ok.Status);
+                for (int i = 0; i < 40 && served == null; i++) System.Threading.Thread.Sleep(25);
+                Assert(served != null && served.Id == f.Id, "aviso de entregado");
+
+                Assert(Get(server.Port, "/kiddo/v1/download?offer=" + offer.Id + "&file=" + f.Id + "&token=" + new string('0', 32), out got).Status == 403, "clave falsa");
+                Assert(Get(server.Port, "/kiddo/v1/download?offer=otro&file=" + f.Id + "&token=" + f.Token, out got).Status == 403, "envío falso");
+                store.Remove(offer.Id);
+                Assert(Get(server.Port, "/kiddo/v1/download?offer=" + offer.Id + "&file=" + f.Id + "&token=" + f.Token, out got).Status == 403, "terminado: ya no se puede descargar");
+            }
+            var expired = store.Create(new[] { path }, TimeSpan.FromMilliseconds(-1));
+            Assert(store.Find(expired.Id, expired.Files[0].Id, expired.Files[0].Token) == null, "vencido");
+        }
+
+        private static void OfferFolder()
+        {
+            var root = NewTempFolder();
+            var dir = Path.Combine(root, "Vacaciones");
+            Directory.CreateDirectory(Path.Combine(dir, "Día 1"));
+            File.WriteAllText(Path.Combine(dir, "a.txt"), "a");
+            File.WriteAllText(Path.Combine(dir, "Día 1", "b.txt"), "bb");
+            var offer = new OfferStore().Create(new[] { dir + "\\" }, TimeSpan.FromMinutes(5));
+            var names = new List<string>();
+            foreach (var f in offer.Files) names.Add(f.Name);
+            Assert(names.Count == 2 && names.Contains("Vacaciones/a.txt") && names.Contains("Vacaciones/Día 1/b.txt"), "nombres: " + string.Join(", ", names));
+            Assert(new OfferStore().Create(new[] { Path.Combine(root, "no-existe.txt") }, TimeSpan.FromMinutes(5)) == null, "nada que enviar");
+        }
+
+        private static void OversizeUpload()
+        {
+            var folder = NewTempFolder();
+            using (var server = StartServer(folder, true))
+            {
+                var prepare = "{\"info\":{\"alias\":\"Moto\"},\"files\":{\"a\":{\"id\":\"a\",\"fileName\":\"a.bin\",\"size\":4,\"fileType\":\"x\"}}}";
+                var body = Json.Read(Call(server.Port, "POST", "prepare-upload", null, Encoding.UTF8.GetBytes(prepare)).Body);
+                var r = Call(server.Port, "POST", "upload", "sessionId=" + Json.Str(body, "sessionId") + "&fileId=a&token=" + Json.Str(Json.Obj(body, "files"), "a"), new byte[100]);
+                Assert(r.Status == 422, "debe rechazar: " + r.Status);
+                Assert(Directory.GetFiles(folder).Length == 0, "no debe quedar nada: " + string.Join(", ", Directory.GetFiles(folder)));
+            }
         }
 
         private static void TokenTransition()

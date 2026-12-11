@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
@@ -18,6 +18,8 @@ namespace Kiddo.Core
         private readonly Queue<string> _lastLines = new Queue<string>();
         private Process _process;
         private DateTime _startedAt;
+        /// <summary>kiddo cerró la pantalla a propósito (Desconectar, actualizar, salir): no es un error.</summary>
+        private volatile bool _closingOnPurpose;
 
         /// <summary>Se dispara (en el hilo de la interfaz) si la pantalla se cierra con un error.</summary>
         public event Action<string> Failed;
@@ -84,6 +86,7 @@ namespace Kiddo.Core
                 {
                     _lastLines.Clear();
                     _process = p;
+                    _closingOnPurpose = false;
                     _startedAt = DateTime.UtcNow;
                 }
                 p.Start();
@@ -105,6 +108,7 @@ namespace Kiddo.Core
             Process p;
             lock (_lock) p = _process;
             if (p == null) return;
+            _closingOnPurpose = true;
             try
             {
                 if (!p.HasExited)
@@ -167,7 +171,7 @@ namespace Kiddo.Core
             try { p.Dispose(); } catch { }
 
             RaiseRunningChanged();
-            if (code != 0) RaiseFailed(FriendlyError(error, alive));
+            if (code != 0 && !_closingOnPurpose) RaiseFailed(FriendlyError(error, alive));
         }
 
         private static string FriendlyError(string raw, TimeSpan alive)

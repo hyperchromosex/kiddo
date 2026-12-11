@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -125,32 +125,56 @@ namespace Kiddo.Core
         /// </summary>
         public static void InstallAndRestart(string newDir)
         {
-            foreach (var src in Directory.GetFiles(newDir, "*", SearchOption.AllDirectories))
+            // Cada archivo viejo se aparta como .old (Windows deja renombrar aunque esté en uso).
+            // Si algo falla a mitad, se devuelven todos y kiddo queda como estaba.
+            var moved = new System.Collections.Generic.List<string>();
+            var copied = new System.Collections.Generic.List<string>();
+            try
             {
-                var rel = src.Substring(newDir.Length).TrimStart('\\');
-                var dst = Path.Combine(AppDir, rel);
-                Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                if (File.Exists(dst))
+                foreach (var src in Directory.GetFiles(newDir, "*", SearchOption.AllDirectories))
                 {
-                    try { File.Delete(dst); }
-                    catch
+                    var rel = src.Substring(newDir.Length).TrimStart('\\');
+                    var dst = Path.Combine(AppDir, rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                    if (File.Exists(dst))
                     {
-                        // En uso (como el propio kiddo.exe): se renombra y se borra en el próximo arranque.
                         var old = dst + ".old";
                         if (File.Exists(old)) File.Delete(old);
                         File.Move(dst, old);
+                        moved.Add(dst);
                     }
+                    File.Copy(src, dst);
+                    copied.Add(dst);
                 }
-                File.Copy(src, dst);
+            }
+            catch
+            {
+                foreach (var dst in copied) { try { File.Delete(dst); } catch { } }
+                foreach (var dst in moved)
+                {
+                    try
+                    {
+                        if (File.Exists(dst)) File.Delete(dst); // copia a medias
+                        File.Move(dst + ".old", dst);
+                    }
+                    catch { }
+                }
+                throw;
             }
 
+            Restart();
+            Log.Info("Actualización instalada; reiniciando");
+        }
+
+        /// <summary>Abre kiddo de nuevo (espera a que esta copia se cierre). Después, la app actual debe salir.</summary>
+        public static void Restart(bool updated = true)
+        {
             var me = Process.GetCurrentProcess().Id;
-            Process.Start(new ProcessStartInfo(Path.Combine(AppDir, "kiddo.exe"), "--updated --wait-pid " + me)
+            Process.Start(new ProcessStartInfo(Path.Combine(AppDir, "kiddo.exe"), (updated ? "--updated " : "") + "--wait-pid " + me)
             {
                 UseShellExecute = false,
                 WorkingDirectory = AppDir,
             });
-            Log.Info("Actualización instalada; reiniciando");
         }
 
         /// <summary>Borra restos de una actualización anterior.</summary>

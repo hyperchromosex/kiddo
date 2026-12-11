@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -135,8 +135,15 @@ namespace Kiddo.Core.Link
         }
 
         /// <summary>Le avisa a la app del teléfono (en pausa) que kiddo se abrió en el PC.</summary>
-        public static void Wake(string serial)
+        public static void Wake(string serial, int sdk)
         {
+            if (sdk >= 31)
+            {
+                // Android 12+ no deja que un aviso en segundo plano arranque la conexión:
+                // se usa la pantalla invisible (como al emparejar), que sí puede.
+                Adb.Shell(serial, "am start -n " + Package + "/.PairActivity --ez wake true", 10000);
+                return;
+            }
             Adb.Shell(serial, "am broadcast -f 0x10000020 -a " + Package + ".WAKE -n " + Package + "/.PairReceiver", 10000);
         }
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -43,6 +43,9 @@ namespace Kiddo.Core
         /// <summary>Token anterior: sigue valiendo hasta que el teléfono use el nuevo.</summary>
         public string PreviousLinkTokenHash { get; set; } = "";
 
+        /// <summary>Huella del certificado del PC con la que se emparejó la app (si cambia, hay que emparejar de nuevo).</summary>
+        public string LinkFingerprint { get; set; } = "";
+
         /// <summary>Teléfonos aprobados para enviar archivos sin preguntar (huellas).</summary>
         private readonly HashSet<string> _trusted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -77,6 +80,7 @@ namespace Kiddo.Core
                 if (map.TryGetValue("ReceiveFolder", out v) && v.Length > 0) s.ReceiveFolder = v;
                 if (map.TryGetValue("LinkTokenHash", out v)) s.LinkTokenHash = v;
                 if (map.TryGetValue("PreviousLinkTokenHash", out v)) s.PreviousLinkTokenHash = v;
+                if (map.TryGetValue("LinkFingerprint", out v)) s.LinkFingerprint = v;
                 if (map.TryGetValue("TrustedSenders", out v))
                     foreach (var k in v.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) s._trusted.Add(k.Trim());
             }
@@ -111,6 +115,7 @@ namespace Kiddo.Core
                 sb.AppendLine("ReceiveFolder=" + ReceiveFolder);
                 sb.AppendLine("LinkTokenHash=" + LinkTokenHash);
                 sb.AppendLine("PreviousLinkTokenHash=" + PreviousLinkTokenHash);
+                sb.AppendLine("LinkFingerprint=" + LinkFingerprint);
                 lock (_trusted) sb.AppendLine("TrustedSenders=" + string.Join(";", _trusted));
                 File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
             }

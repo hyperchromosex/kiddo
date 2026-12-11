@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -45,6 +45,15 @@ namespace Kiddo
         private bool _appBusy;
         private bool _appErrorShown;
         private DateTime _lastAutoPair = DateTime.MinValue;
+
+        /// <summary>Envíos por la app que esperan su respuesta ("ya los descargué").</summary>
+        private sealed class OfferWait
+        {
+            public readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
+            public int Ok, Failed;
+            public string Error;
+        }
+        private readonly Dictionary<string, OfferWait> _offerWaits = new Dictionary<string, OfferWait>();
 
         private readonly bool _justUpdated;
         private UpdateInfo _update;
@@ -189,6 +198,16 @@ namespace Kiddo
                 link.ClipReceived += text => _ui.Post(_ => { if (!_exiting) _clip.SetFromPhone(text); }, null);
                 // La app del teléfono tiene un token viejo: volver a emparejar solo (por adb, que es seguro).
                 link.Denied += () => _ui.Post(_ => OnLinkDenied(), null);
+                link.OfferDone += (id, ok, failed, error) =>
+                {
+                    OfferWait w;
+                    lock (_offerWaits) _offerWaits.TryGetValue(id, out w);
+                    if (w == null) return;
+                    w.Ok = ok;
+                    w.Failed = failed;
+                    w.Error = error;
+                    w.Done.Set();
+                };
                 link.DisconnectRequested += () => _ui.Post(_ =>
                 {
                     if (_exiting) return;
@@ -224,15 +243,27 @@ namespace Kiddo
             if (!snap.Connected || snap.Serial == _appCheckedSerial || _appBusy) return;
             _appCheckedSerial = snap.Serial;
             var serial = snap.Serial;
-            bool hasToken = !string.IsNullOrEmpty(_settings.LinkTokenHash);
+            var sdk = snap.Sdk;
+            // Versiones anteriores no guardaban la huella: se asume la actual.
+            if (string.IsNullOrEmpty(_settings.LinkFingerprint) && !string.IsNullOrEmpty(_settings.LinkTokenHash) &&
+                !string.IsNullOrEmpty(_transfer.Fingerprint))
+            {
+                _settings.LinkFingerprint = _transfer.Fingerprint;
+                _settings.Save();
+            }
+            // Si el PC cambió de identidad (certificado nuevo), la app del teléfono ya no lo reconoce: emparejar de nuevo.
+            bool hasToken = !string.IsNullOrEmpty(_settings.LinkTokenHash) &&
+                            string.Equals(_settings.LinkFingerprint, _transfer.Fingerprint, StringComparison.OrdinalIgnoreCase);
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 AppStatus status;
                 try
                 {
                     status = PhoneApp.Check(serial, hasToken);
-                    // Si la app del teléfono quedó en pausa al cerrar kiddo, despertarla.
-                    if (status == AppStatus.Ready || status == AppStatus.Outdated) PhoneApp.Wake(serial);
+                    // Si la app del teléfono quedó en pausa al cerrar kiddo, despertarla (solo si no está conectada).
+                    var l = _link;
+                    bool linked = l != null && l.IsConnected;
+                    if (!linked && (status == AppStatus.Ready || status == AppStatus.Outdated)) PhoneApp.Wake(serial, sdk);
                 }
                 catch (Exception ex) { Log.Error("Revisar app del teléfono", ex); status = AppStatus.Unknown; }
                 _ui.Post(__ =>
@@ -287,6 +318,7 @@ namespace Kiddo
                         if (!string.IsNullOrEmpty(_settings.LinkTokenHash) && _settings.LinkTokenHash != hash)
                             _settings.PreviousLinkTokenHash = _settings.LinkTokenHash;
                         _settings.LinkTokenHash = hash;
+                        _settings.LinkFingerprint = _transfer.Fingerprint;
                         _settings.Save();
                     });
                 }
@@ -380,10 +412,10 @@ namespace Kiddo
                     }
                     catch (Exception ex)
                     {
-                        Log.Error("Instalar actualización", ex);
-                        _updating = false;
-                        _panel.SetUpdate("Actualizar kiddo a " + info.Tag, false);
-                        _phone.ShowMessage("No se pudo instalar la actualización. Cierra kiddo y reemplaza los archivos a mano.", true);
+                        // Los archivos ya se restauraron; como las conexiones se cerraron, abrir kiddo de nuevo.
+                        Log.Error("Instalar actualización (se vuelve a la versión anterior)", ex);
+                        Updater.Restart(false);
+                        Exit();
                     }
                 }, null);
             });
@@ -402,20 +434,34 @@ namespace Kiddo
             _sendTimer.Start();
         }
 
+        /// <summary>¿Se puede enviar por la app kiddo? (no necesita el modo de depuración).</summary>
+        private bool CanSendViaApp()
+        {
+            var link = _link;
+            return link != null && link.IsConnected && link.SupportsOffers && _transfer.Running;
+        }
+
+        private sealed class SendOutcome
+        {
+            public int Total, Failed;
+            public string Error;
+        }
+
         private void SendQueued()
         {
             if (_sending || _sendQueue.Count == 0) return;
             var snap = _phone.Current;
-            if (!snap.Connected && DateTime.UtcNow < _sendWaitUntil)
+            bool viaApp = CanSendViaApp();
+            if (!viaApp && !snap.Connected && DateTime.UtcNow < _sendWaitUntil)
             {
                 _sendTimer.Interval = 1000;
                 _sendTimer.Start();
                 return;
             }
-            if (!snap.Connected)
+            if (!viaApp && !snap.Connected)
             {
                 _sendQueue.Clear();
-                Notify("No se pudo enviar", "Tu teléfono no está conectado. Ábrelo en kiddo y vuelve a intentar.", () => _panel.ShowPanel());
+                Notify("No se pudo enviar", "Tu teléfono no está conectado. Abre la app kiddo en el teléfono y vuelve a intentar.", () => _panel.ShowPanel());
                 return;
             }
 
@@ -425,28 +471,80 @@ namespace Kiddo
             Notify("Enviando a tu teléfono", Describe(batch) + "…", null);
 
             var serial = snap.Serial;
+            var link = _link;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                PhoneSender.Result result;
-                try { result = PhoneSender.Send(serial, batch); }
+                SendOutcome result;
+                try { result = viaApp ? SendViaApp(link, batch) : SendViaAdb(serial, batch); }
                 catch (Exception ex)
                 {
                     Log.Error("Envío al teléfono", ex);
-                    result = new PhoneSender.Result { Failed = batch };
+                    result = new SendOutcome { Total = batch.Count, Failed = batch.Count };
                 }
-                var link = _link;
-                if (link != null && link.IsConnected && result.PhonePaths.Count > 0) link.SendFiles(result.PhonePaths);
                 _ui.Post(__ =>
                 {
                     _sending = false;
-                    if (result.Failed.Count == 0)
+                    if (result.Failed == 0)
                         Notify("Enviado a tu teléfono", Describe(batch) + " · en Download/kiddo", null);
+                    else if (!string.IsNullOrEmpty(result.Error))
+                        Notify("No se pudo enviar todo", result.Error, null);
                     else
                         Notify("Algunos archivos no se enviaron",
-                            result.Failed.Count + " de " + batch.Count + " fallaron. Revisa que el teléfono siga conectado.", null);
+                            result.Failed + " de " + result.Total + " fallaron. Revisa que el teléfono siga conectado.", null);
                     if (_sendQueue.Count > 0) SendQueued();
                 }, null);
             });
+        }
+
+        /// <summary>Envío por la app kiddo: le ofrece los archivos y espera a que diga "listo".</summary>
+        private SendOutcome SendViaApp(LinkServer link, IList<string> batch)
+        {
+            var offer = _transfer.Offers.Create(batch, TimeSpan.FromHours(3));
+            if (offer == null) return new SendOutcome { Total = batch.Count, Failed = batch.Count, Error = "No encontré esos archivos en el PC." };
+            int total = offer.Files.Count;
+            Log.Info("Envío por la app: " + total + " archivo(s), " + (offer.TotalBytes / 1024) + " KB");
+
+            var wait = new OfferWait();
+            lock (_offerWaits) _offerWaits[offer.Id] = wait;
+            try
+            {
+                if (!link.SendOffer(offer, _transfer.Port))
+                    return new SendOutcome { Total = total, Failed = total, Error = "Se cortó la conexión con el teléfono." };
+
+                // Paciencia según el tamaño (~0,5 MB/s en el peor caso); si la app se desconecta, se espera un rato.
+                var deadline = DateTime.UtcNow.AddSeconds(60 + offer.TotalBytes / 500000);
+                int offlineSeconds = 0;
+                while (!wait.Done.Wait(1000))
+                {
+                    if (_exiting) return new SendOutcome { Total = total, Failed = total };
+                    offlineSeconds = link.IsConnected ? 0 : offlineSeconds + 1;
+                    if (offlineSeconds > 30 || DateTime.UtcNow > deadline)
+                        return new SendOutcome { Total = total, Failed = total, Error = "El teléfono dejó de responder. Revisa que siga en el mismo Wi‑Fi." };
+                }
+
+                int failed = Math.Max(wait.Failed, total - wait.Ok);
+                string error = null;
+                if (failed > 0 && wait.Error == "permission")
+                    error = "Abre la app kiddo en el teléfono y permite que guarde archivos.";
+                else if (failed > 0 && wait.Error == "space")
+                    error = "El teléfono no tiene espacio suficiente.";
+                Log.Info("Envío por la app terminado: " + wait.Ok + " recibidos, " + failed + " fallaron" + (wait.Error != null ? " (" + wait.Error + ")" : ""));
+                return new SendOutcome { Total = total, Failed = failed, Error = error };
+            }
+            finally
+            {
+                lock (_offerWaits) _offerWaits.Remove(offer.Id);
+                _transfer.Offers.Remove(offer.Id);
+            }
+        }
+
+        /// <summary>Envío por el modo de depuración (adb), para apps del teléfono anteriores a la 0.5.0.</summary>
+        private SendOutcome SendViaAdb(string serial, IList<string> batch)
+        {
+            var result = PhoneSender.Send(serial, batch);
+            var link = _link;
+            if (link != null && link.IsConnected && result.PhonePaths.Count > 0) link.SendFiles(result.PhonePaths);
+            return new SendOutcome { Total = batch.Count, Failed = result.Failed.Count };
         }
 
         private static string Describe(IList<string> paths)
@@ -467,8 +565,8 @@ namespace Kiddo
                 {
                     var what = count == 1 ? "un archivo" : count + " archivos";
                     _panel.AskApproval(
-                        "“" + sender.DisplayName + "” quiere enviarte " + what + ". " +
-                        "Si aceptas, no se volverá a preguntar por este teléfono.",
+                        "“" + sender.DisplayName + "” (" + sender.Ip + ") quiere enviarte " + what + " por LocalSend. " +
+                        "Acepta solo si lo estás enviando tú.",
                         ok => { answer = ok; try { done.Set(); } catch { } });
                     Notify("¿Recibir archivos?", "“" + sender.DisplayName + "” quiere enviarte " + what + ". Toca para responder.",
                         () => _panel.ShowPanel());
@@ -493,7 +591,7 @@ namespace Kiddo
             if (_exiting || string.IsNullOrEmpty(text)) return;
             try
             {
-                Clipboard.SetText(text);
+                _clip.SetFromPhone(text); // sin volver a mandarlo al teléfono
                 Notify("Texto copiado", "Lo que mandó " + sender.DisplayName + " ya está en tu portapapeles.", null);
             }
             catch (Exception ex) { Log.Error("Portapapeles", ex); }

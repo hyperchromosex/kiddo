@@ -84,5 +84,6 @@ kiddo/
 3. **v0.3 · App Android (MVP)** – emparejar por adb, conexión automática, copiar y pegar. ✅
 4. **v0.4 · Pulido** – ventana integrada, instalador.
 5. **v0.4 · Actualizar con un clic** ✅
-6. **v0.5 · Extras** – notificaciones, multimedia, fotos.
-7. **v1.0 · Estable**.
+6. **v0.5 · Más robusto** – enviar al teléfono sin modo de depuración, arreglos de seguridad y batería. ✅
+7. **v0.6 · Extras** – notificaciones, multimedia, fotos.
+8. **v1.0 · Estable**.

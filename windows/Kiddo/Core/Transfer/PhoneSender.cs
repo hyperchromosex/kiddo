@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -34,8 +34,10 @@ namespace Kiddo.Core.Transfer
             var result = new Result();
             Adb.Shell(serial, "mkdir -p " + ShellQuote(PhoneFolder));
 
-            foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var raw in paths.Distinct(StringComparer.OrdinalIgnoreCase))
             {
+                var path = raw.TrimEnd('\\');
+                if (path.EndsWith(":")) path += "\\"; // una unidad entera ("D:\")
                 bool isDir = Directory.Exists(path);
                 if (!isDir && !File.Exists(path)) { result.Failed.Add(path); continue; }
 
@@ -43,7 +45,11 @@ namespace Kiddo.Core.Transfer
                 long bytes = isDir ? FolderSize(path) : new FileInfo(path).Length;
                 int timeout = (int)Math.Min(int.MaxValue, Math.Max(120000L, bytes / 2000L));
 
-                var r = Adb.Run(timeout, "-s", serial, "push", path, PhoneFolder + "/");
+                // Si ya hay algo con ese nombre en el teléfono, usar "nombre (1)" en vez de pisarlo.
+                var baseName = Path.GetFileName(path.TrimEnd('\\'));
+                if (string.IsNullOrEmpty(baseName)) baseName = "carpeta";
+                var name = UniqueRemoteName(serial, baseName, isDir);
+                var r = Adb.Run(timeout, "-s", serial, "push", path, PhoneFolder + "/" + name);
                 if (!r.Ok)
                 {
                     Log.Error("adb push falló (" + path + "): " + r.AllText);
@@ -55,8 +61,8 @@ namespace Kiddo.Core.Transfer
                 // Avisar a la galería de las fotos, videos y música nuevos.
                 var files = isDir
                     ? Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
-                        .Select(f => PhoneFolder + "/" + Path.GetFileName(path) + "/" + f.Substring(path.TrimEnd('\\').Length + 1).Replace('\\', '/'))
-                    : new[] { PhoneFolder + "/" + Path.GetFileName(path) };
+                        .Select(f => PhoneFolder + "/" + name + "/" + f.Substring(path.TrimEnd('\\').Length).TrimStart('\\').Replace('\\', '/'))
+                    : new[] { PhoneFolder + "/" + name };
                 result.PhonePaths.AddRange(files.Take(500));
                 foreach (var remote in files.Where(f => MediaExtensions.Contains(Path.GetExtension(f))).Take(200))
                 {
@@ -65,6 +71,19 @@ namespace Kiddo.Core.Transfer
                 }
             }
             return result;
+        }
+
+        private static string UniqueRemoteName(string serial, string name, bool isDir)
+        {
+            var stem = isDir ? name : Path.GetFileNameWithoutExtension(name);
+            var ext = isDir ? "" : Path.GetExtension(name);
+            for (int i = 0; i < 50; i++)
+            {
+                var candidate = i == 0 ? name : stem + " (" + i + ")" + ext;
+                var r = Adb.Shell(serial, "[ -e " + ShellQuote(PhoneFolder + "/" + candidate) + " ] && echo existe", 5000);
+                if (!r.Output.Contains("existe")) return candidate;
+            }
+            return stem + " (" + DateTime.Now.ToString("HHmmss") + ")" + ext;
         }
 
         private static long FolderSize(string dir)

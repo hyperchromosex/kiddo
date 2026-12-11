@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -48,6 +48,7 @@ namespace Kiddo.UI
         private string _receiveFolder = "";
         private string _approvalText;
         private Action<bool> _approvalAnswer;
+        private DateTime _approvalShownAt;
 
         public event Action ScreenClicked;
         public event Action EnableWifiClicked;
@@ -279,6 +280,7 @@ namespace Kiddo.UI
             if (_approvalAnswer != null) _approvalAnswer(false);
             _approvalText = text;
             _approvalAnswer = answer;
+            _approvalShownAt = DateTime.UtcNow;
             ShowPanel();
         }
 
@@ -292,6 +294,8 @@ namespace Kiddo.UI
 
         private void AnswerApproval(bool ok)
         {
+            // El panel aparece solo: un clic que ya venía en camino no debe aceptar sin querer.
+            if (ok && (DateTime.UtcNow - _approvalShownAt).TotalMilliseconds < 1000) return;
             var answer = _approvalAnswer;
             _approvalAnswer = null;
             _approvalText = null;

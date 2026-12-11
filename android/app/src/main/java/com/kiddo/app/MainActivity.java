@@ -52,6 +52,10 @@ public class MainActivity extends Activity {
         sendFile.setOnClickListener(v -> pickFiles());
         sendClip.setOnClickListener(v -> sendClipboard());
 
+        // Android 9: permiso para guardar en Download/kiddo lo que manda el PC.
+        if (!Receiver.canSave(this)) {
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 3);
+        }
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2);

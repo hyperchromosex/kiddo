@@ -118,6 +118,22 @@ namespace Kiddo.Core.Transfer
             Write(stream, status, null, new byte[0]);
         }
 
+        /// <summary>Responde con el contenido de un archivo (para que la app kiddo lo descargue).</summary>
+        public static void WriteFile(Stream stream, string path)
+        {
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
+            {
+                var head = Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 200 OK\r\n" +
+                    "Content-Type: application/octet-stream\r\n" +
+                    "Content-Length: " + file.Length + "\r\n" +
+                    "Connection: close\r\n\r\n");
+                stream.Write(head, 0, head.Length);
+                file.CopyTo(stream, 1 << 16);
+                stream.Flush();
+            }
+        }
+
         private static void Write(Stream stream, int status, string contentType, byte[] body)
         {
             var sb = new StringBuilder();

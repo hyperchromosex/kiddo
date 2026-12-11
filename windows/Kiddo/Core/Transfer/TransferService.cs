@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
@@ -27,6 +27,14 @@ namespace Kiddo.Core.Transfer
         /// <summary>Mensaje de error si no se pudo activar la recepción (o null si todo bien).</summary>
         public string Error { get; private set; }
 
+        /// <summary>Envíos del PC al teléfono por la app kiddo.</summary>
+        public readonly OfferStore Offers = new OfferStore();
+
+        /// <summary>La recepción está activa (y por lo tanto también los envíos por la app kiddo).</summary>
+        public bool Running => _server != null && Error == null;
+
+        public event Action<OfferFile> OfferServed;
+
         public X509Certificate2 Certificate => _cert;
         public string Fingerprint => _fingerprint;
         public int Port => _server != null ? _server.Port : LocalSendServer.DefaultPort;
@@ -48,7 +56,9 @@ namespace Kiddo.Core.Transfer
                 {
                     ApproveSender = Approve,
                     ReceiveFolder = () => _settings.ReceiveFolder,
+                    Offers = Offers,
                 };
+                _server.OfferServed += f => { var h = OfferServed; if (h != null) h(f); };
                 _server.Received += (s, files) => { var h = Received; if (h != null) h(s, files); };
                 _server.TextReceived += (s, text) => { var h = TextReceived; if (h != null) h(s, text); };
                 StartWithRetry(() => _server.Start(LocalSendServer.DefaultPort));
@@ -115,21 +125,12 @@ namespace Kiddo.Core.Transfer
             if (Kiddo.Core.Link.PhoneApp.TokenMatches(sender.Pin, _settings.LinkTokenHash) ||
                 Kiddo.Core.Link.PhoneApp.TokenMatches(sender.Pin, _settings.PreviousLinkTokenHash)) return true;
 
-            var key = TrustKey(sender);
-            if (_settings.IsTrusted(key)) return true;
-
+            // Otros (la app LocalSend): se pregunta SIEMPRE. Su "huella" la dice el mismo teléfono y
+            // cualquiera en el Wi‑Fi podría copiarla, así que no sirve para recordar a nadie.
             bool ok = AskApproval(sender, fileCount);
-            if (ok)
-            {
-                _settings.Trust(key);
-                _settings.Save();
-                Log.Info("Teléfono aprobado: " + sender.DisplayName);
-            }
+            Log.Info((ok ? "Envío aceptado de " : "Envío rechazado de ") + sender.DisplayName + " (" + sender.Ip + ")");
             return ok;
         }
-
-        private static string TrustKey(SenderInfo s) =>
-            !string.IsNullOrEmpty(s.Fingerprint) ? s.Fingerprint : "alias:" + s.Alias;
 
         /// <summary>Abre la carpeta de recibidos (y marca un archivo si se indica).</summary>
         public static void OpenFolder(string folder, string selectFile = null)

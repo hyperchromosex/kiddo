@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
@@ -14,6 +15,7 @@ import android.content.pm.ServiceInfo;
 import android.media.MediaScannerConnection;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -24,6 +26,7 @@ import android.util.Log;
 import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -121,7 +124,10 @@ public class LinkService extends Service implements LinkClient.Listener {
 
     private Prefs prefs;
     private Handler main;
+    /** Mensajes cortos (portapapeles). */
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    /** Archivos, por separado: un envío grande no debe frenar el portapapeles. */
+    private final ExecutorService transfers = Executors.newSingleThreadExecutor();
     private volatile boolean running;
     private volatile LinkClient client;
     private volatile String clientHost;
@@ -212,6 +218,7 @@ public class LinkService extends Service implements LinkClient.Listener {
         } catch (Exception ignored) {
         }
         io.shutdownNow();
+        transfers.shutdownNow();
         super.onDestroy();
     }
 
@@ -231,6 +238,16 @@ public class LinkService extends Service implements LinkClient.Listener {
             }
             setState(SEARCHING, "");
 
+            // Sin Wi‑Fi (por ejemplo, fuera de casa con datos) no tiene sentido buscar: se espera
+            // a que cambie la red (eso despierta este ciclo al instante) para no gastar batería.
+            if (!onLocalNetwork()) {
+                lastError = "El teléfono no está conectado a un Wi‑Fi";
+                notifyUi();
+                failures = 0;
+                sleep(10 * 60_000);
+                continue;
+            }
+
             boolean connected = false;
             for (String host : prefs.hosts()) {
                 if (!running) return;
@@ -243,9 +260,14 @@ public class LinkService extends Service implements LinkClient.Listener {
                 else if (prefs.hosts().isEmpty()) lastError = "No conozco la IP del PC y no escuché su señal";
             }
 
-            failures = connected ? 0 : Math.min(failures + 1, 6);
+            failures = connected ? 0 : Math.min(failures + 1, 100);
             // Si el PC rechazó el token, esperar más (el PC reempareja solo por adb).
-            long wait = denied ? 10_000 : connected ? 1000 : 2000L * failures;
+            // Si el PC no aparece (apagado o suspendido), se busca cada vez menos seguido.
+            long wait = denied ? 10_000
+                    : connected ? 1000
+                    : failures <= 5 ? 2000L * failures
+                    : failures <= 15 ? 30_000
+                    : 60_000;
             denied = false;
             if (running) sleep(wait);
         }
@@ -276,6 +298,21 @@ public class LinkService extends Service implements LinkClient.Listener {
             c.close();
         }
         return true;
+    }
+
+    /** ¿Hay Wi‑Fi (o cable de red)? Es donde puede estar el PC. */
+    private boolean onLocalNetwork() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return true; // ante la duda, buscar
+        }
     }
 
     private String listenForBeacon(int timeoutMs) {
@@ -367,7 +404,7 @@ public class LinkService extends Service implements LinkClient.Listener {
         final int total = arr.length;
         // Registrar en la galería y avisar. Con un archivo, el aviso lo abre directo.
         MediaScannerConnection.scanFile(this, arr, null, (path, uri) -> {
-            if (total == 1) notifyFile(path, uri);
+            if (total == 1) notifyFile(new File(path).getName(), uri);
         });
         if (total > 1) {
             Intent open = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -375,8 +412,68 @@ public class LinkService extends Service implements LinkClient.Listener {
         }
     }
 
-    private void notifyFile(String path, Uri uri) {
-        String name = new File(path).getName();
+    @Override
+    public void onOffer(String host, JSONObject offer) {
+        final String id = offer.optString("id");
+        final int port = offer.optInt("port", prefs.sendPort());
+        final JSONArray files = offer.optJSONArray("files");
+        if (id.isEmpty() || files == null || files.length() == 0) return;
+        final int total = files.length();
+        JSONObject first = files.optJSONObject(0);
+        notifyFiles("Recibiendo del PC…", total == 1 && first != null ? first.optString("name") : total + " archivos", null);
+        transfers.execute(() -> {
+            int ok = 0, failed = 0;
+            String error = null;
+            List<Receiver.Saved> saved = new ArrayList<>();
+            for (int i = 0; i < total; i++) {
+                JSONObject f = files.optJSONObject(i);
+                if (f == null) { failed++; continue; }
+                try {
+                    saved.add(Receiver.download(this, prefs, host, port, id,
+                            f.optString("id"), f.optString("token"), f.optString("name"), f.optLong("size", -1)));
+                    ok++;
+                } catch (Receiver.NoPermission e) {
+                    failed++;
+                    error = "permission";
+                } catch (Exception e) {
+                    failed++;
+                    String m = String.valueOf(e.getMessage());
+                    if (error == null && (m.contains("ENOSPC") || m.contains("No space"))) error = "space";
+                    Log.w(TAG, "Descarga del PC: " + e);
+                }
+            }
+            LinkClient c = client;
+            if (c != null && c.isOpen()) c.sendOfferDone(id, ok, failed, error);
+            announceReceived(saved, failed, error);
+        });
+    }
+
+    /** Avisa en la galería y con una notificación lo que llegó del PC. */
+    private void announceReceived(List<Receiver.Saved> saved, int failed, String error) {
+        if ("permission".equals(error)) {
+            Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            notifyFiles("kiddo necesita un permiso", "Toca para permitir que guarde los archivos del PC", open);
+            return;
+        }
+        if (saved.isEmpty()) {
+            notifyFiles("No llegaron los archivos del PC",
+                    "space".equals(error) ? "El teléfono no tiene espacio" : "Intenta de nuevo", null);
+            return;
+        }
+        List<String> paths = new ArrayList<>();
+        for (Receiver.Saved s : saved) if (s.path != null) paths.add(s.path);
+        if (!paths.isEmpty()) MediaScannerConnection.scanFile(this, paths.toArray(new String[0]), null,
+                (path, uri) -> { if (saved.size() == 1) notifyFile(new File(path).getName(), uri); });
+        if (saved.size() == 1 && saved.get(0).uri != null) {
+            notifyFile(saved.get(0).name, saved.get(0).uri);
+        } else if (saved.size() > 1) {
+            Intent open = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            String extra = failed > 0 ? " (" + failed + " fallaron)" : "";
+            notifyFiles("Llegaron " + saved.size() + " archivos del PC" + extra, "Están en Download/kiddo", open);
+        }
+    }
+
+    private void notifyFile(String name, Uri uri) {
         Intent open;
         if (uri != null) {
             String ext = MimeTypeMap.getFileExtensionFromUrl(name);
@@ -405,6 +502,9 @@ public class LinkService extends Service implements LinkClient.Listener {
         try {
             ClipData clip = clipboard.getPrimaryClip();
             if (clip == null || clip.getItemCount() == 0) return null;
+            // Contraseñas: los gestores las marcan como "sensibles" (Android 13+). No se envían.
+            ClipDescription d = clip.getDescription();
+            if (d != null && d.getExtras() != null && d.getExtras().getBoolean("android.content.extra.IS_SENSITIVE")) return null;
             CharSequence cs = clip.getItemAt(0).coerceToText(this);
             return cs == null ? null : cs.toString();
         } catch (Exception e) {
@@ -436,7 +536,7 @@ public class LinkService extends Service implements LinkClient.Listener {
         }
         final String target = host;
         notifyFiles("Enviando al PC…", uris.size() == 1 ? "1 archivo" : uris.size() + " archivos", null);
-        io.execute(() -> {
+        transfers.execute(() -> {
             try {
                 int sent = Uploader.upload(this, prefs, target, uris);
                 notifyFiles("Enviado al PC", sent == 1 ? "1 archivo" : sent + " archivos", null);
