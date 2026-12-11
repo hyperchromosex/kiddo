@@ -35,6 +35,7 @@ namespace Kiddo.Tests
             Run("PIN de la app kiddo", PinMatch);
             Run("Cambio de token sin desconectar al teléfono", TokenTransition);
             Run("Detectar versión nueva en GitHub", UpdateParse);
+            Run("IP del teléfono con Wi‑Fi normal y compartiendo datos", PhoneLanIp);
             Run("Enviar al teléfono por la app: descarga con clave", OfferDownload);
             Run("Enviar una carpeta por la app: nombres con subcarpetas", OfferFolder);
             Run("Archivo más grande de lo anunciado se rechaza y no deja restos", OversizeUpload);
@@ -292,6 +293,27 @@ namespace Kiddo.Tests
                 Assert(r.Status == 422, "debe rechazar: " + r.Status);
                 Assert(Directory.GetFiles(folder).Length == 0, "no debe quedar nada: " + string.Join(", ", Directory.GetFiles(folder)));
             }
+        }
+
+        private static void PhoneLanIp()
+        {
+            var pc = new List<IPAddress> { IPAddress.Parse("192.168.1.40"), IPAddress.Parse("172.20.0.1") };
+            // Wi‑Fi de la casa
+            var home = "1: lo    inet 127.0.0.1/8 scope host lo\n" +
+                       "14: rmnet_data0    inet 10.145.3.9/30 scope global rmnet_data0\n" +
+                       "30: wlan0    inet 192.168.1.23/24 brd 192.168.1.255 scope global wlan0\n";
+            Assert(Kiddo.Core.Adb.ChooseLanIp(home, pc) == "192.168.1.23", "wifi de la casa");
+            // El teléfono comparte datos (zona Wi‑Fi en "ap0"); el PC tiene 192.168.43.120
+            var hotspot = "1: lo    inet 127.0.0.1/8 scope host lo\n" +
+                          "14: rmnet_data0    inet 10.145.3.9/30 scope global rmnet_data0\n" +
+                          "31: ap0    inet 192.168.43.1/24 brd 192.168.43.255 scope global ap0\n";
+            Assert(Kiddo.Core.Adb.ChooseLanIp(hotspot, new List<IPAddress> { IPAddress.Parse("192.168.43.120") }) == "192.168.43.1", "zona Wi‑Fi");
+            // Compartiendo por cable USB
+            var usb = "14: rmnet_data0    inet 10.0.0.2/30 scope global rmnet_data0\n" +
+                      "40: rndis0    inet 192.168.42.129/24 scope global rndis0\n";
+            Assert(Kiddo.Core.Adb.ChooseLanIp(usb, new List<IPAddress> { IPAddress.Parse("192.168.42.50") }) == "192.168.42.129", "cable USB");
+            // Solo datos móviles: ninguna
+            Assert(Kiddo.Core.Adb.ChooseLanIp("14: rmnet_data0    inet 10.0.0.2/30 scope global rmnet_data0\n", pc) == null, "solo datos");
         }
 
         private static void TokenTransition()

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -107,7 +107,7 @@ namespace Kiddo.Core
                 var ip = Adb.GetWifiIp(usb);
                 if (ip == null)
                 {
-                    SetMessage("Tu teléfono no está conectado a un Wi‑Fi. Conéctalo a la misma red del PC.", true);
+                    SetMessage("El teléfono y el PC no están en la misma red. Conéctalos al mismo Wi‑Fi, o comparte los datos del teléfono con el PC.", true);
                     return;
                 }
 

@@ -31,11 +31,15 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.net.DatagramPacket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.MulticastSocket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -300,8 +304,13 @@ public class LinkService extends Service implements LinkClient.Listener {
         return true;
     }
 
-    /** ¿Hay Wi‑Fi (o cable de red)? Es donde puede estar el PC. */
+    /**
+     * ¿Hay una red donde pueda estar el PC? Wi‑Fi, cable de red, o el teléfono compartiendo
+     * sus datos con el PC (zona Wi‑Fi o cable USB): en ese caso Android no la cuenta como
+     * "Wi‑Fi", así que se revisan las redes del teléfono una por una.
+     */
     private boolean onLocalNetwork() {
+        if (!localInterfaces().isEmpty()) return true;
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
             for (Network n : cm.getAllNetworks()) {
@@ -315,6 +324,29 @@ public class LinkService extends Service implements LinkClient.Listener {
         }
     }
 
+    /** Nombres de redes que no llevan al PC (datos móviles, túneles). */
+    private static final String[] NOT_LAN = {"lo", "rmnet", "r_rmnet", "ccmni", "pdp", "v4-", "clat",
+            "dummy", "tun", "ppp", "ip6tnl", "sit", "ifb", "seth", "ims"};
+
+    /** Redes locales activas del teléfono (Wi‑Fi, zona Wi‑Fi, USB compartido…). */
+    static List<NetworkInterface> localInterfaces() {
+        List<NetworkInterface> out = new ArrayList<>();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String name = ni.getName();
+                boolean skip = false;
+                for (String p : NOT_LAN) if (name.startsWith(p)) { skip = true; break; }
+                if (skip) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) { out.add(ni); break; }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
     private String listenForBeacon(int timeoutMs) {
         WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
         WifiManager.MulticastLock lock = wifi.createMulticastLock("kiddo");
@@ -323,7 +355,18 @@ public class LinkService extends Service implements LinkClient.Listener {
         try {
             lock.acquire();
             socket = new MulticastSocket(prefs.linkPort());
-            socket.joinGroup(InetAddress.getByName("224.0.0.167"));
+            // Escuchar en todas las redes locales (si el teléfono comparte datos, el PC está en la
+            // zona Wi‑Fi y no en la red "principal" del teléfono).
+            InetSocketAddress group = new InetSocketAddress(InetAddress.getByName("224.0.0.167"), prefs.linkPort());
+            boolean joined = false;
+            for (NetworkInterface ni : localInterfaces()) {
+                try {
+                    socket.joinGroup(group, ni);
+                    joined = true;
+                } catch (Exception ignored) {
+                }
+            }
+            if (!joined) socket.joinGroup(InetAddress.getByName("224.0.0.167"));
             long deadline = System.currentTimeMillis() + timeoutMs;
             byte[] buf = new byte[2048];
             while (running && System.currentTimeMillis() < deadline) {
